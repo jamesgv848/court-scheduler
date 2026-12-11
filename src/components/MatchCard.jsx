@@ -1,5 +1,5 @@
 // src/components/MatchCard.jsx
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   recordTeamWinner,
   undoWinner,
@@ -15,15 +15,16 @@ import {
 // Props:
 //   value      — current rating 1-5 or null
 //   onChange   — called with new rating (1-5) or null (clear)
-//   size       — "sm" (footer) | "md" (dialog)
+//   size       — "sm" (footer) | "md" | "lg" (score sheet, 44px tap targets)
 //   disabled   — greys out, no interaction
 function StarRating({ value, onChange, size = "md", disabled = false }) {
   const [hovered, setHovered] = useState(null);
 
-  const starSize = size === "sm" ? 16 : 22;
-  const gap = size === "sm" ? 3 : 6;
-  const activeCol = "#f5a623"; // warm amber
-  const emptyCol = "#dde1e7";
+  const isLg = size === "lg";
+  const starSize = size === "sm" ? 16 : isLg ? 26 : 22;
+  const gap = size === "sm" ? 3 : isLg ? 0 : 6;
+  const activeCol = "var(--star)"; // warm amber
+  const emptyCol = "var(--border)";
 
   return (
     <div
@@ -45,6 +46,8 @@ function StarRating({ value, onChange, size = "md", disabled = false }) {
             onMouseLeave={() => !disabled && setHovered(null)}
             onClick={() => {
               if (disabled) return;
+              // Touch devices keep :hover after a tap, which would hide a clear
+              setHovered(null);
               // Tapping the current exact value clears it
               onChange(value === n ? null : n);
             }}
@@ -52,6 +55,7 @@ function StarRating({ value, onChange, size = "md", disabled = false }) {
               background: "none",
               border: "none",
               padding: 0,
+              ...(isLg && { minWidth: 44, minHeight: 44 }),
               cursor: disabled ? "default" : "pointer",
               fontSize: starSize,
               lineHeight: 1,
@@ -78,18 +82,36 @@ function StarRating({ value, onChange, size = "md", disabled = false }) {
 //   16-14, 17-15, 18-16, 19-17, 20-18   (2-point lead after deuce)
 //   21-19, 21-20                        (cap: 20-19 → 21-19, 20-20 → 21-20)
 const SCORE_FORMATS = {
-  21: { label: "21-point", target: 21, example: "21-15", multi: "21-15,22-20" },
-  15: { label: "15-point", target: 15, example: "15-9", multi: "15-9,17-15" },
+  15: { label: "15-point", target: 15 },
+  21: { label: "21-point", target: 21 },
+};
+
+// Chips shown in the score sheet — exactly the scores validateMatchScore accepts.
+//   opp   — opponent's score when the winner finishes on the target (15 / 21)
+//   close — [winner, loser] pairs reached through deuce / sudden death
+const range = (from, to) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+const SCORE_CHIPS = {
+  15: {
+    opp: range(0, 13),
+    close: [...range(16, 20).map((w) => [w, w - 2]), [21, 19], [21, 20]],
+  },
+  21: {
+    opp: range(0, 19),
+    close: [...range(22, 29).map((w) => [w, w - 2]), [30, 29]],
+  },
 };
 
 const FORMAT_STORAGE_KEY = "ib-score-format";
 
+// 15-point is the default; a saved choice (either format) still wins.
 function loadSavedFormat() {
   try {
     const v = window.localStorage.getItem(FORMAT_STORAGE_KEY);
-    return v === "15" || v === "21" ? v : "21";
+    return v === "15" || v === "21" ? v : "15";
   } catch {
-    return "21";
+    return "15";
   }
 }
 
@@ -160,10 +182,9 @@ function validateMatchScore(scoreText, format = "21") {
 export default function MatchCard({ match, playersMap, onChange }) {
   const [busy, setBusy] = useState(false);
 
-  const [scoreFormat, setScoreFormat] = useState(loadSavedFormat); // "21" | "15"
-  const [scoreInput, setScoreInput] = useState("");
-  const [prevScoreInput, setPrevScoreInput] = useState("");
-  const [ratingInput, setRatingInput] = useState(null); // rating in winner dialog
+  const [scoreFormat, setScoreFormat] = useState(loadSavedFormat); // "15" | "21"
+  const [pick, setPick] = useState(null); // { w, l } chosen in the sheet
+  const [ratingInput, setRatingInput] = useState(null); // rating in winner sheet
 
   const [editOpen, setEditOpen] = useState(false);
   const [editPlayers, setEditPlayers] = useState([]);
@@ -193,67 +214,49 @@ export default function MatchCard({ match, playersMap, onChange }) {
 
   const nameOf = (id) => playersMap?.[id] || id;
 
-  // ── Score input ───────────────────────────────────────────────────────────
-  function handleScoreChange(e) {
-    let v = e.target.value;
-    if (!v) {
-      setScoreInput("");
-      setPrevScoreInput("");
-      return;
-    }
-    v = v.replace(/[^\d-,]/g, "");
-    const isDeleting = v.length < prevScoreInput.length;
-    const parts = v.split(",");
-    if (parts.some((p) => (p.match(/-/g) || []).length > 1)) return;
-    if (!isDeleting) {
-      const last = parts[parts.length - 1];
-      if (last.length === 2 && !last.includes("-")) {
-        parts[parts.length - 1] = last + "-";
-        v = parts.join(",");
-      }
-    }
-    setPrevScoreInput(v);
-    setScoreInput(v);
-  }
-
   // ── Record winner ─────────────────────────────────────────────────────────
+  // Score sheet state, derived from the chosen chip (winner first, e.g. "15-11")
+  const scoreText = pick ? `${pick.w}-${pick.l}` : "";
+  const canRecord =
+    !!pick && !busy && validateMatchScore(scoreText, scoreFormat) === null;
+
+  // Escape closes the sheet; the page behind it must not scroll meanwhile
+  useEffect(() => {
+    if (!winnerOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape" && !busy) setWinnerOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [winnerOpen, busy]);
+
   function openWinnerConfirm(team) {
     if (hasWinner || busy) return;
     setPendingTeam(team);
-    setScoreInput(`${scoreFormat}-`);
-    setPrevScoreInput(`${scoreFormat}-`);
+    setPick(null); // a score must be chosen every time
     setRatingInput(null); // start with no rating
     setWinnerOpen(true);
   }
 
-  // Switch between 21 / 15-point. If the field still holds only the untouched
-  // prefill ("21-" / "15-" or empty), swap the prefill; otherwise leave what
-  // the user typed alone (it is re-validated against the new format on confirm).
+  // Switch between 15 / 21-point. The chips differ per format, so the pick resets.
   function switchFormat(fmt) {
     if (fmt === scoreFormat) return;
-    const untouched = !scoreInput || scoreInput.trim() === `${scoreFormat}-`;
     setScoreFormat(fmt);
     saveFormat(fmt);
-    if (untouched) {
-      setScoreInput(`${fmt}-`);
-      setPrevScoreInput(`${fmt}-`);
-    }
+    setPick(null);
   }
 
   async function doRecordWinner() {
-    if (!pendingTeam) return;
-    // The untouched prefill ("21-" / "15-") means "no score entered"
-    let normalized =
-      scoreInput && scoreInput.trim() === `${scoreFormat}-`
-        ? ""
-        : scoreInput.trim();
-    if (normalized.endsWith(",")) normalized = normalized.slice(0, -1);
-    if (normalized) {
-      const err = validateMatchScore(normalized, scoreFormat);
-      if (err) {
-        alert(err);
-        return;
-      }
+    if (!pendingTeam || !pick) return;
+    const err = validateMatchScore(scoreText, scoreFormat);
+    if (err) {
+      alert(err);
+      return;
     }
     setBusy(true);
     try {
@@ -261,7 +264,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       const { error } = await recordTeamWinner(
         match.id,
         pendingTeam,
-        normalized || null,
+        scoreText,
       );
       if (error) throw error;
 
@@ -271,8 +274,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       }
 
       setWinnerOpen(false);
-      setScoreInput("");
-      setPrevScoreInput("");
+      setPick(null);
       setRatingInput(null);
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
@@ -553,194 +555,177 @@ export default function MatchCard({ match, playersMap, onChange }) {
         </div>
       </div>
 
-      {/* ── Winner dialog ── */}
-      {winnerOpen && (
-        <Dialog onClose={() => !busy && setWinnerOpen(false)}>
-          <div style={{ textAlign: "center", marginBottom: 18 }}>
-            <div style={{ fontSize: 32, marginBottom: 8 }}>🏆</div>
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: 16,
-                color: "var(--text)",
-                marginBottom: 8,
-              }}
-            >
-              Record Winner
-            </div>
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--success)",
-                background: "var(--success-dim)",
-                border: "1px solid var(--success-border)",
-                borderRadius: 8,
-                padding: "6px 12px",
-              }}
-            >
-              {pendingTeam?.map(nameOf).join(" & ")}
-            </div>
-          </div>
-
-          {/* Score input */}
-          <div style={{ marginBottom: 16 }}>
-            {/* Format toggle */}
-            <div
-              role="group"
-              aria-label="Game format"
-              style={{
-                display: "flex",
-                gap: 4,
-                padding: 3,
-                marginBottom: 12,
-                background: "var(--surface3, var(--surface2))",
-                border: "1px solid var(--border)",
-                borderRadius: 10,
-              }}
-            >
-              {Object.entries(SCORE_FORMATS).map(([key, f]) => {
-                const active = scoreFormat === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => switchFormat(key)}
-                    aria-pressed={active}
-                    style={{
-                      flex: 1,
-                      padding: "7px 0",
-                      borderRadius: 8,
-                      border: "none",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      background: active ? "#fff" : "transparent",
-                      color: active ? "var(--primary)" : "var(--muted)",
-                      boxShadow: active ? "0 1px 3px rgba(0,0,0,.12)" : "none",
-                      transition: "all .12s",
-                    }}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              style={{
-                fontSize: 10,
-                fontWeight: 700,
-                color: "var(--muted)",
-                textTransform: "uppercase",
-                letterSpacing: 0.6,
-                textAlign: "center",
-                marginBottom: 8,
-              }}
-            >
-              Score (optional)
-            </div>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={scoreInput}
-              onChange={handleScoreChange}
-              placeholder={SCORE_FORMATS[scoreFormat].example}
-              autoFocus
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "14px 10px",
-                borderRadius: 10,
-                border: "2px solid var(--border)",
-                fontFamily: "inherit",
-                fontSize: 28,
-                fontWeight: 800,
-                textAlign: "center",
-                letterSpacing: 3,
-                outline: "none",
-                color: "var(--text)",
-                background: "var(--surface2)",
-              }}
-            />
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--muted2)",
-                textAlign: "center",
-                marginTop: 6,
-                lineHeight: 1.5,
-              }}
-            >
-              Type {scoreFormat} → dash appears · e.g.{" "}
-              {SCORE_FORMATS[scoreFormat].example} or{" "}
-              {SCORE_FORMATS[scoreFormat].multi}
-              {scoreFormat === "15" && (
-                <>
-                  <br />
-                  Deuce at 14-14 (win by 2) · sudden death at 20-20 → 21-20
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* ── Star rating — optional in dialog ── */}
-          <div style={{ marginBottom: 20 }}>
-            <div
-              style={{
-                fontSize: 10,
-                fontWeight: 700,
-                color: "var(--muted)",
-                textTransform: "uppercase",
-                letterSpacing: 0.6,
-                textAlign: "center",
-                marginBottom: 10,
-              }}
-            >
-              Rate this game (optional)
-            </div>
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <StarRating
-                value={ratingInput}
-                onChange={setRatingInput}
-                size="md"
-              />
-            </div>
-            {ratingInput && (
+      {/* ── Winner sheet (bottom sheet, score is mandatory) ── */}
+      {winnerOpen &&
+        (() => {
+          const chips = SCORE_CHIPS[scoreFormat];
+          const winnerIsA = pendingTeam?.[0] === teamA[0];
+          const winnerName = pendingTeam?.map(nameOf).join(" & ");
+          const loserName = (winnerIsA ? teamB : teamA).map(nameOf).join(" & ");
+          const closeCols = chips.close.length > 7 ? " cols-5" : "";
+          const closeSheet = () => !busy && setWinnerOpen(false);
+          return (
+            <div className="modal-overlay" onClick={closeSheet}>
               <div
-                style={{
-                  textAlign: "center",
-                  marginTop: 6,
-                  fontSize: 11,
-                  color: "var(--muted2)",
-                }}
+                className="modal-sheet score-sheet"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={`score-sheet-title-${match.id}`}
+                onClick={(e) => e.stopPropagation()}
               >
-                {ratingInput} star{ratingInput > 1 ? "s" : ""} — tap same star
-                to clear
-              </div>
-            )}
-          </div>
+                {/* Pinned header */}
+                <div className="score-sheet-header">
+                  <div className="modal-drag-handle" />
+                  <div className="score-sheet-title-row">
+                    <div className="score-sheet-trophy">🏆</div>
+                    <div className="score-sheet-title">
+                      <div
+                        className="modal-title"
+                        id={`score-sheet-title-${match.id}`}
+                      >
+                        {winnerName} won
+                      </div>
+                      <div className="score-sheet-subtitle">
+                        Game #{match.match_index} · Court {match.court}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="score-sheet-close"
+                      aria-label="Close"
+                      onClick={closeSheet}
+                      disabled={busy}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className="btn"
-              style={{ flex: 1 }}
-              onClick={() => setWinnerOpen(false)}
-              disabled={busy}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn success"
-              style={{ flex: 2 }}
-              onClick={doRecordWinner}
-              disabled={busy}
-            >
-              {busy ? "Saving…" : "✓ Confirm"}
-            </button>
-          </div>
-        </Dialog>
-      )}
+                {/* Scrolling body */}
+                <div className="score-sheet-body">
+                  <div
+                    className="score-sheet-seg"
+                    role="group"
+                    aria-label="Game format"
+                  >
+                    {Object.entries(SCORE_FORMATS).map(([key, f]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={scoreFormat === key ? "active" : ""}
+                        aria-pressed={scoreFormat === key}
+                        onClick={() => switchFormat(key)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="score-sheet-scoreboard">
+                    <div className="score-sheet-side">
+                      <div className="score-sheet-box">
+                        {pick ? pick.w : SCORE_FORMATS[scoreFormat].target}
+                      </div>
+                      <div className="score-sheet-team">{winnerName}</div>
+                    </div>
+                    <div className="score-sheet-dash">–</div>
+                    <div className="score-sheet-side">
+                      <div
+                        className={`score-sheet-box ${pick ? "filled" : "empty"}`}
+                      >
+                        {pick ? pick.l : "?"}
+                      </div>
+                      <div className="score-sheet-team">{loserName}</div>
+                    </div>
+                  </div>
+
+                  <div className="score-sheet-label">Opponents&apos; score</div>
+                  <div className="score-sheet-grid">
+                    {chips.opp.map((n) => {
+                      const selected =
+                        pick?.w === SCORE_FORMATS[scoreFormat].target &&
+                        pick.l === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`score-sheet-chip${selected ? " selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setPick({
+                              w: SCORE_FORMATS[scoreFormat].target,
+                              l: n,
+                            })
+                          }
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="score-sheet-label">
+                    Close games (deuce and sudden death)
+                  </div>
+                  <div className={`score-sheet-grid close${closeCols}`}>
+                    {chips.close.map(([w, l]) => {
+                      const selected = pick?.w === w && pick.l === l;
+                      return (
+                        <button
+                          key={`${w}-${l}`}
+                          type="button"
+                          className={`score-sheet-chip${selected ? " selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() => setPick({ w, l })}
+                        >
+                          {w}-{l}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="score-sheet-rate">
+                    <div className="score-sheet-rate-label">
+                      Rate this game
+                      <span>optional</span>
+                    </div>
+                    <StarRating
+                      value={ratingInput}
+                      onChange={setRatingInput}
+                      size="lg"
+                    />
+                  </div>
+                </div>
+
+                {/* Pinned footer */}
+                <div className="score-sheet-footer">
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1 }}
+                    onClick={closeSheet}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn success score-sheet-record"
+                    style={{ flex: 2 }}
+                    onClick={doRecordWinner}
+                    disabled={!canRecord}
+                  >
+                    {busy
+                      ? "Saving…"
+                      : pick
+                        ? `Record ${scoreText}`
+                        : "Pick the score to record"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* ── Undo dialog ── */}
       {undoOpen && (
