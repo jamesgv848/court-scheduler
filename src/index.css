@@ -1639,3 +1639,8 @@ textarea:focus {
     display: none;
   }
 }
+
+/* Scoreboard "Session spotlight" row: 44px touch targets (scoped, not global .btn.small) */
+.by-date-row .btn {
+  min-height: 44px;
+}

@@ -627,6 +627,20 @@ export default function ScoreboardPage() {
     [date],
   );
 
+  // ── Jump to the newest session date ────────────────────────────────────────
+  async function loadLatest() {
+    const { data, error } = await fetchSessionDates(1);
+    if (error) {
+      setError(error);
+      return;
+    }
+    // YYYY-MM-DD strings sort lexically, so the max is the newest date
+    const latest = (data || []).map((r) => r.match_date).sort().pop();
+    if (!latest) return;
+    setDate(latest);
+    loadByDate(latest);
+  }
+
   useEffect(() => {
     loadTop();
     if (date) loadByDate(date);
@@ -1531,6 +1545,7 @@ export default function ScoreboardPage() {
           }}
         >
           <div
+            className="by-date-row"
             style={{
               display: "flex",
               gap: 8,
@@ -1559,6 +1574,9 @@ export default function ScoreboardPage() {
               disabled={!date}
             >
               Show
+            </button>
+            <button className="btn small" onClick={loadLatest}>
+              Latest
             </button>
             <button
               className="btn small"
