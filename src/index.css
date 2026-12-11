@@ -1640,7 +1640,22 @@ textarea:focus {
   }
 }
 
-/* Scoreboard "Session spotlight" row: 44px touch targets (scoped, not global .btn.small) */
+/* Scoreboard "Session spotlight" row: date field + three 44x44 icon buttons
+   (scoped to .by-date-row, global .btn.small is unchanged) */
 .by-date-row .btn {
-  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  flex: none;
+}
+.by-date-row .date-input-wrap {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.by-date-row .date-input {
+  height: 44px;
+  min-width: 0;
+  font-size: 16px; /* 16px stops mobile browsers zooming on focus */
 }
