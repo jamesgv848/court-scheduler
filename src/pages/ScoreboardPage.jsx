@@ -450,6 +450,47 @@ function CopyPromptButton() {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
+// ── Icons for the Session spotlight buttons (stroke 2, currentColor) ────────
+function SpotlightIcon({ children }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const SearchIcon = () => (
+  <SpotlightIcon>
+    <circle cx="11" cy="11" r="7" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </SpotlightIcon>
+);
+
+const SkipEndIcon = () => (
+  <SpotlightIcon>
+    <polygon points="5 4 15 12 5 20 5 4" />
+    <line x1="19" y1="5" x2="19" y2="19" />
+  </SpotlightIcon>
+);
+
+const BroomIcon = () => (
+  <SpotlightIcon>
+    <path d="M19 3 13 11" />
+    <path d="M10.5 10.5 14 14c-.3 3-2 5.5-5 7-1-2-3.5-3.5-5-4 2-2.5 4-4.5 6.5-6.5Z" />
+    <path d="M8.5 15.5 11 18" />
+  </SpotlightIcon>
+);
+
 export default function ScoreboardPage() {
   const navigate = useNavigate();
 
@@ -1553,7 +1594,7 @@ export default function ScoreboardPage() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ flex: 1, minWidth: 140 }}>
+            <div style={{ flex: 1, minWidth: 120 }}>
               <label className="form-label">Date</label>
               <div className="date-input-wrap">
                 <span className="date-input-icon">📅</span>
@@ -1572,11 +1613,18 @@ export default function ScoreboardPage() {
               className="btn small"
               onClick={() => loadByDate(date)}
               disabled={!date}
+              aria-label="Show"
+              title="Show"
             >
-              Show
+              <SearchIcon />
             </button>
-            <button className="btn small" onClick={loadLatest}>
-              Latest
+            <button
+              className="btn small"
+              onClick={loadLatest}
+              aria-label="Latest session"
+              title="Latest session"
+            >
+              <SkipEndIcon />
             </button>
             <button
               className="btn small"
@@ -1584,8 +1632,10 @@ export default function ScoreboardPage() {
                 setDate("");
                 setByDate([]);
               }}
+              aria-label="Clear"
+              title="Clear"
             >
-              Clear
+              <BroomIcon />
             </button>
           </div>
         </div>
