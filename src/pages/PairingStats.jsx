@@ -4,6 +4,8 @@ import {
   fetchPairingStatsRecorded,
   fetchPairingStatsScheduled,
 } from "../api/supabase-actions";
+import { supabase } from "../supabaseClient";
+import { SkipEndIcon, BroomIcon, RefreshIcon } from "../components/ButtonIcons";
 
 // ── Colour helpers (unchanged from original) ──────────────────────────────────
 const wc = (p) =>
@@ -60,6 +62,24 @@ export default function PairingStats() {
     setMode(m);
     setSortBy({ key: "matches", dir: "desc" }); // reset sort — win% not valid in scheduled
     load(date, m);
+  }
+
+  // Newest scheduled date (any match, recorded or not). Setting date + mode makes
+  // the [load] effect above refetch, so load() is not called here.
+  async function loadLatest() {
+    const { data, error } = await supabase
+      .from("matches")
+      .select("match_date")
+      .order("match_date", { ascending: false })
+      .limit(1);
+    if (error) {
+      console.error("PairingStats latest error", error);
+      return;
+    }
+    const latest = data?.[0]?.match_date;
+    if (!latest) return;
+    setDate(latest);
+    setMode("scheduled");
   }
 
   // ── Normalise rows from both RPCs into a common shape ──────────────────────
@@ -148,6 +168,7 @@ export default function PairingStats() {
         <div className="card-body">
           {/* Date + action buttons */}
           <div
+            className="by-date-row"
             style={{
               display: "flex",
               gap: 8,
@@ -156,7 +177,7 @@ export default function PairingStats() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ flex: 1, minWidth: 140 }}>
+            <div style={{ flex: 1, minWidth: 120 }}>
               <label className="form-label">Date</label>
               <div className="date-input-wrap">
                 <span className="date-input-icon">📅</span>
@@ -176,10 +197,20 @@ export default function PairingStats() {
             </div>
             <button
               className="btn small"
+              onClick={loadLatest}
+              aria-label="Latest schedule"
+              title="Latest schedule"
+            >
+              <SkipEndIcon />
+            </button>
+            <button
+              className="btn small"
               onClick={() => load(date, mode)}
               disabled={loading}
+              aria-label="Refresh"
+              title="Refresh"
             >
-              {loading ? "…" : "Refresh"}
+              <RefreshIcon />
             </button>
             <button
               className="btn small"
@@ -188,8 +219,10 @@ export default function PairingStats() {
                 setMode("recorded");
                 load("", "recorded");
               }}
+              aria-label="All dates"
+              title="All dates"
             >
-              All dates
+              <BroomIcon />
             </button>
           </div>
 
