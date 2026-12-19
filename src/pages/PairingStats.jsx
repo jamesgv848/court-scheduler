@@ -656,23 +656,9 @@ export default function PairingStats() {
             ))}
           </div>
         )}
-        {isScheduled && !loading && schedSorted.length > 0 && (
-          <div
-            style={{
-              padding: "8px 12px 10px",
-              fontSize: 11,
-              lineHeight: 1.4,
-              color: "var(--muted)",
-            }}
-          >
-            ▲ improving &nbsp;→ steady &nbsp;▼ declining (recent vs all-time,
-            10-point gap, needs 3+ recent games). (n) = games together.
-          </div>
-        )}
-
         {/* ── Scheduled: table (wider screens) ───────────────────────────── */}
         {isScheduled && !loading && schedSorted.length > 0 && (
-          <div className="table-wrap">
+          <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="paired-table">
               <thead>
                 <tr>
@@ -711,6 +697,20 @@ export default function PairingStats() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {isScheduled && !loading && schedSorted.length > 0 && (
+          <div
+            style={{
+              padding: "8px 12px 10px",
+              fontSize: 11,
+              lineHeight: 1.4,
+              color: "var(--muted)",
+            }}
+          >
+            ▲ improving &nbsp;→ steady &nbsp;▼ declining (recent vs all-time,
+            10-point gap, needs 3+ recent games). (n) = games together.
           </div>
         )}
 
