@@ -1596,6 +1596,16 @@ textarea:focus {
 .sched-col.recent {
   width: 78px;
 }
+/* Scheduled table: headers never wrap; the sort-arrow slot has a fixed width */
+.sched-table th {
+  white-space: nowrap;
+}
+.sched-arrow {
+  display: inline-block;
+  width: 1em;
+  margin-left: 2px;
+  text-align: center;
+}
 .sched-hbtn {
   min-height: 32px;
   padding: 0;

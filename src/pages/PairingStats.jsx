@@ -345,6 +345,18 @@ export default function PairingStats() {
   }
   const schedArrow = (k) =>
     schedSort.key === k ? (schedSort.dir === "desc" ? " ↓" : " ↑") : "";
+  // Table headers: the arrow slot is always rendered (hidden when inactive) so
+  // switching the sort column never changes a column's width.
+  const tableArrow = (k) => (
+    <span
+      className="sched-arrow"
+      style={{ visibility: schedSort.key === k ? "visible" : "hidden" }}
+    >
+      {schedSort.dir === "desc" ? "↓" : "↑"}
+    </span>
+  );
+  const recentWindowText =
+    recentMonths === 1 ? "the last month" : `the last ${recentMonths} months`;
   const schedAria = (k) =>
     schedSort.key === k
       ? schedSort.dir === "desc"
@@ -546,10 +558,12 @@ export default function PairingStats() {
         {/* Recent-form window — Scheduled view only, all widths */}
         {isScheduled && (
           <div style={{ padding: "10px 12px 0" }}>
-            <label className="form-label">Recent form window</label>
+            <label className="form-label">
+              Recent win % from {recentWindowText}
+            </label>
             <div
               role="group"
-              aria-label="Recent form window"
+              aria-label={`Recent win % from ${recentWindowText}`}
               style={{
                 display: "flex",
                 background: "var(--surface2)",
@@ -659,7 +673,7 @@ export default function PairingStats() {
         {/* ── Scheduled: table (wider screens) ───────────────────────────── */}
         {isScheduled && !loading && schedSorted.length > 0 && (
           <div className="table-wrap" style={{ marginTop: 10 }}>
-            <table className="paired-table">
+            <table className="paired-table sched-table">
               <thead>
                 <tr>
                   <th style={{ cursor: "default" }}>Player A</th>
@@ -670,14 +684,14 @@ export default function PairingStats() {
                     style={{ cursor: "pointer" }}
                     onClick={() => toggleSched("all")}
                   >
-                    All-time win% (games){schedArrow("all")}
+                    All-time win%{tableArrow("all")}
                   </th>
                   <th
                     aria-sort={schedAria("recent")}
                     style={{ cursor: "pointer" }}
                     onClick={() => toggleSched("recent")}
                   >
-                    Last {recentMonths} mo win% (games){schedArrow("recent")}
+                    {recentMonths} mo win%{tableArrow("recent")}
                   </th>
                 </tr>
               </thead>
