@@ -45,6 +45,105 @@ function recentRange(dateStr, months) {
   return { start: fmtDate(start), end: fmtDate(end) };
 }
 
+// Recent form vs all-time: ▲ / ▼ at a 10-point gap, only with 3+ recent games
+// and an all-time record to compare against.
+const TREND = {
+  up: { glyph: "▲", color: "var(--success)", label: "improving" },
+  down: { glyph: "▼", color: "var(--danger)", label: "declining" },
+  flat: { glyph: "→", color: "var(--muted2)", label: "steady" },
+};
+function trendOf(r) {
+  if (r.recentGames < 3 || r.histWinPct == null || r.recentPct == null)
+    return null;
+  const diff = r.recentPct - r.histWinPct;
+  return diff >= 10 ? "up" : diff <= -10 ? "down" : "flat";
+}
+
+// Scheduled-view comparator. Pairs without data for the active column ("new" /
+// "–") are always last, whatever the direction. Ties: more games first, then name.
+function compareSched(sort) {
+  const useAll = sort.key === "all";
+  return (x, y) => {
+    const px = useAll ? x.histWinPct : x.recentPct;
+    const py = useAll ? y.histWinPct : y.recentPct;
+    if ((px == null) !== (py == null)) return px == null ? 1 : -1;
+    if (px != null && px !== py) return sort.dir === "asc" ? px - py : py - px;
+    const gx = useAll ? x.histMatches : x.recentGames;
+    const gy = useAll ? y.histMatches : y.recentGames;
+    if (gx !== gy) return gy - gx;
+    return `${x.name_a} ${x.name_b}`.localeCompare(`${y.name_a} ${y.name_b}`);
+  };
+}
+
+const dimText = { color: "var(--muted2)" };
+const gamesText = { fontSize: 11, color: "var(--muted)", marginLeft: 3 };
+
+function AllTimeCell({ r }) {
+  if (r.histWinPct == null)
+    return <span style={{ fontSize: 11, ...dimText }}>new</span>;
+  return (
+    <>
+      <span
+        style={{ fontWeight: 700, fontSize: 14, color: wc(r.histWinPct) }}
+      >
+        {r.histWinPct}%
+      </span>
+      <span style={gamesText}>({r.histMatches})</span>
+    </>
+  );
+}
+
+function RecentCell({ r, status }) {
+  if (status === "loading") return <span style={dimText}>…</span>;
+  if (status === "error" || r.recentGames === 0)
+    return <span style={dimText}>–</span>;
+  const enough = r.recentGames >= 3;
+  const t = trendOf(r);
+  return (
+    <>
+      <span
+        style={{
+          fontWeight: 700,
+          fontSize: 14,
+          color: enough ? wc(r.recentPct) : "var(--muted)",
+        }}
+      >
+        {r.recentPct}%
+      </span>
+      <span style={gamesText}>({r.recentGames})</span>
+      {t && (
+        <span
+          title={TREND[t].label}
+          aria-label={TREND[t].label}
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            marginLeft: 3,
+            color: TREND[t].color,
+          }}
+        >
+          {TREND[t].glyph}
+        </span>
+      )}
+    </>
+  );
+}
+
+// "A & B" with ×N glued to the last word so the badge never wraps on its own.
+function PairName({ r }) {
+  const words = `${r.name_a} & ${r.name_b}`.split(" ");
+  const last = words.pop();
+  return (
+    <div className="sched-name">
+      {words.join(" ")}{" "}
+      <span className="sched-nowrap">
+        {last}
+        <span className="sched-x">×{r.matches}</span>
+      </span>
+    </div>
+  );
+}
+
 export default function PairingStats() {
   const [date, setDate] = useState("");
   const [mode, setMode] = useState("recorded"); // "recorded" | "scheduled"
@@ -218,6 +317,41 @@ export default function PairingStats() {
     return arr;
   }, [filtered, sortBy]);
 
+  // Scheduled view: attach recent form to each filtered row, then sort
+  const schedSorted = useMemo(() => {
+    if (!isScheduled) return [];
+    const rows = filtered.map((r) => {
+      const rec =
+        recentStatus === "ok"
+          ? recentRes.map.get(pairKey(r.player_a, r.player_b))
+          : null;
+      const recentGames = rec ? rec.matches : 0;
+      return {
+        ...r,
+        recentGames,
+        recentPct:
+          recentGames > 0 ? Math.round((rec.wins / recentGames) * 100) : null,
+      };
+    });
+    return rows.sort(compareSched(schedSort));
+  }, [isScheduled, filtered, recentStatus, recentRes, schedSort]);
+
+  function toggleSched(key) {
+    setSchedSort((s) =>
+      s.key === key
+        ? { key, dir: s.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "desc" },
+    );
+  }
+  const schedArrow = (k) =>
+    schedSort.key === k ? (schedSort.dir === "desc" ? " ↓" : " ↑") : "";
+  const schedAria = (k) =>
+    schedSort.key === k
+      ? schedSort.dir === "desc"
+        ? "descending"
+        : "ascending"
+      : "none";
+
   function toggleSort(key) {
     // Win% sort is disabled in scheduled mode
     if (mode === "scheduled" && key === "winPct") return;
@@ -238,7 +372,8 @@ export default function PairingStats() {
         <div className="card-header">
           <span className="card-title">🤝 Pairing Stats</span>
           <span className="badge blue">
-            {sorted.length} / {normalized.length}
+            {(isScheduled ? schedSorted : sorted).length} /{" "}
+            {normalized.length}
           </span>
         </div>
         <div className="card-body">
@@ -408,6 +543,53 @@ export default function PairingStats() {
 
       {/* ── Results ──────────────────────────────────────────────────────── */}
       <div className="card">
+        {/* Recent-form window — Scheduled view only, all widths */}
+        {isScheduled && (
+          <div style={{ padding: "10px 12px 0" }}>
+            <label className="form-label">Recent form window</label>
+            <div
+              role="group"
+              aria-label="Recent form window"
+              style={{
+                display: "flex",
+                background: "var(--surface2)",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+                padding: 3,
+                gap: 3,
+              }}
+            >
+              {MONTH_OPTIONS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={recentMonths === n}
+                  onClick={() => setRecentMonths(n)}
+                  style={{
+                    flex: 1,
+                    padding: "7px 8px",
+                    borderRadius: 6,
+                    border:
+                      recentMonths === n
+                        ? "1px solid var(--border)"
+                        : "1px solid transparent",
+                    background:
+                      recentMonths === n ? "var(--surface)" : "transparent",
+                    color: recentMonths === n ? "var(--text)" : "var(--muted)",
+                    fontWeight: recentMonths === n ? 700 : 500,
+                    fontSize: 12,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                    transition: "all .15s",
+                  }}
+                >
+                  {n} mo
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {loading && (
           <div style={{ padding: 16, color: "var(--muted)" }}>Loading…</div>
         )}
@@ -419,8 +601,77 @@ export default function PairingStats() {
           </div>
         )}
 
+        {/* ── Scheduled: compact rows (phones) ───────────────────────────── */}
+        {isScheduled && !loading && schedSorted.length > 0 && (
+          <div className="sched-list" role="table" style={{ marginTop: 10 }}>
+            <div className="sched-head" role="row">
+              <div role="columnheader" style={{ flex: 1, minWidth: 0 }}>
+                Pair
+              </div>
+              <div
+                role="columnheader"
+                aria-sort={schedAria("all")}
+                className="sched-col all"
+              >
+                <button
+                  type="button"
+                  className={`sched-hbtn${schedSort.key === "all" ? " active" : ""}`}
+                  onClick={() => toggleSched("all")}
+                >
+                  All-time{schedArrow("all")}
+                </button>
+              </div>
+              <div
+                role="columnheader"
+                aria-sort={schedAria("recent")}
+                className="sched-col recent"
+              >
+                <button
+                  type="button"
+                  className={`sched-hbtn${schedSort.key === "recent" ? " active" : ""}`}
+                  onClick={() => toggleSched("recent")}
+                >
+                  Last {recentMonths} mo{schedArrow("recent")}
+                </button>
+              </div>
+            </div>
+            {schedSorted.map((r) => (
+              <div
+                key={`${r.player_a}|${r.player_b}`}
+                className="sched-row"
+                role="row"
+                style={{
+                  borderLeftColor:
+                    r.histWinPct == null ? "var(--muted2)" : wc(r.histWinPct),
+                }}
+              >
+                <PairName r={r} />
+                <div role="cell" className="sched-col all">
+                  <AllTimeCell r={r} />
+                </div>
+                <div role="cell" className="sched-col recent">
+                  <RecentCell r={r} status={recentStatus} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {isScheduled && !loading && schedSorted.length > 0 && (
+          <div
+            style={{
+              padding: "8px 12px 10px",
+              fontSize: 11,
+              lineHeight: 1.4,
+              color: "var(--muted)",
+            }}
+          >
+            ▲ improving &nbsp;→ steady &nbsp;▼ declining (recent vs all-time,
+            10-point gap, needs 3+ recent games). (n) = games together.
+          </div>
+        )}
+
         {/* ── Desktop table ──────────────────────────────────────────────── */}
-        {!loading && sorted.length > 0 && (
+        {!isScheduled && !loading && sorted.length > 0 && (
           <div className="table-wrap">
             <table className="paired-table">
               <thead>
@@ -533,7 +784,8 @@ export default function PairingStats() {
         )}
 
         {/* ── Mobile cards ───────────────────────────────────────────────── */}
-        {!loading &&
+        {!isScheduled &&
+          !loading &&
           sorted.length > 0 &&
           sorted.map((r) => (
             <div key={`${r.player_a}|${r.player_b}`} className="pair-row-card">
