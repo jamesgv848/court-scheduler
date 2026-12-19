@@ -86,6 +86,9 @@ const SCORE_FORMATS = {
   21: { label: "21-point", target: 21 },
 };
 
+// Formats offered in the score sheet. Add "21" to bring the 21-point option back.
+const ENABLED_FORMATS = ["15"];
+
 // Chips shown in the score sheet — exactly the scores validateMatchScore accepts.
 //   opp   — opponent's score when the winner finishes on the target (15 / 21)
 //   close — [winner, loser] pairs reached through deuce / sudden death
@@ -105,13 +108,14 @@ const SCORE_CHIPS = {
 
 const FORMAT_STORAGE_KEY = "ib-score-format";
 
-// 15-point is the default; a saved choice (either format) still wins.
+// A saved choice wins only if that format is currently enabled; otherwise the
+// first enabled format is used (e.g. a phone with "21" saved lands on 15-point).
 function loadSavedFormat() {
   try {
     const v = window.localStorage.getItem(FORMAT_STORAGE_KEY);
-    return v === "15" || v === "21" ? v : "15";
+    return ENABLED_FORMATS.includes(v) ? v : ENABLED_FORMATS[0];
   } catch {
-    return "15";
+    return ENABLED_FORMATS[0];
   }
 }
 
@@ -245,7 +249,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
 
   // Switch between 15 / 21-point. The chips differ per format, so the pick resets.
   function switchFormat(fmt) {
-    if (fmt === scoreFormat) return;
+    if (fmt === scoreFormat || !ENABLED_FORMATS.includes(fmt)) return;
     setScoreFormat(fmt);
     saveFormat(fmt);
     setPick(null);
@@ -603,23 +607,27 @@ export default function MatchCard({ match, playersMap, onChange }) {
 
                 {/* Scrolling body */}
                 <div className="score-sheet-body">
-                  <div
-                    className="score-sheet-seg"
-                    role="group"
-                    aria-label="Game format"
-                  >
-                    {Object.entries(SCORE_FORMATS).map(([key, f]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={scoreFormat === key ? "active" : ""}
-                        aria-pressed={scoreFormat === key}
-                        onClick={() => switchFormat(key)}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
+                  {ENABLED_FORMATS.length > 1 && (
+                    <div
+                      className="score-sheet-seg"
+                      role="group"
+                      aria-label="Game format"
+                    >
+                      {Object.entries(SCORE_FORMATS)
+                        .filter(([key]) => ENABLED_FORMATS.includes(key))
+                        .map(([key, f]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className={scoreFormat === key ? "active" : ""}
+                            aria-pressed={scoreFormat === key}
+                            onClick={() => switchFormat(key)}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                    </div>
+                  )}
 
                   <div className="score-sheet-scoreboard">
                     <div className="score-sheet-side">

@@ -1533,6 +1533,94 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* Pairing Stats, Scheduled view: compact one-line rows (phones; the table
+   takes over above 720px, same breakpoint as .pair-row-card) */
+.sched-list {
+  display: block;
+}
+@media (min-width: 721px) {
+  .sched-list {
+    display: none;
+  }
+}
+.sched-head,
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid transparent;
+}
+.sched-head {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  background: var(--surface2);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.sched-row {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.sched-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.sched-nowrap {
+  white-space: nowrap;
+}
+.sched-x {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.sched-col {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.sched-col.all {
+  width: 66px;
+}
+.sched-col.recent {
+  width: 78px;
+}
+/* Scheduled table: headers never wrap; the sort-arrow slot has a fixed width */
+.sched-table th {
+  white-space: nowrap;
+}
+.sched-arrow {
+  display: inline-block;
+  width: 1em;
+  margin-left: 2px;
+  text-align: center;
+}
+.sched-hbtn {
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sched-hbtn.active {
+  color: var(--text);
+}
 .pair-row-grid {
   display: flex;
   justify-content: space-between;
@@ -1640,8 +1728,8 @@ textarea:focus {
   }
 }
 
-/* Scoreboard "Session spotlight" row: date field + three 44x44 icon buttons
-   (scoped to .by-date-row, global .btn.small is unchanged) */
+/* Date row (Scoreboard "Session spotlight" and Pairing Stats): date field +
+   44x44 icon buttons (scoped to .by-date-row, global .btn.small is unchanged) */
 .by-date-row .btn {
   width: 44px;
   height: 44px;
@@ -1657,5 +1745,4 @@ textarea:focus {
 .by-date-row .date-input {
   height: 44px;
   min-width: 0;
-  font-size: 16px; /* 16px stops mobile browsers zooming on focus */
 }

@@ -14,6 +14,7 @@ import {
   fetchPlayerSessionCounts,
   exportFullMatchAnalysis,
 } from "../api/supabase-actions";
+import { SkipEndIcon, BroomIcon } from "../components/ButtonIcons";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -473,21 +474,6 @@ const SearchIcon = () => (
   <SpotlightIcon>
     <circle cx="11" cy="11" r="7" />
     <line x1="21" y1="21" x2="16.65" y2="16.65" />
-  </SpotlightIcon>
-);
-
-const SkipEndIcon = () => (
-  <SpotlightIcon>
-    <polygon points="5 4 15 12 5 20 5 4" />
-    <line x1="19" y1="5" x2="19" y2="19" />
-  </SpotlightIcon>
-);
-
-const BroomIcon = () => (
-  <SpotlightIcon>
-    <path d="M19 3 13 11" />
-    <path d="M10.5 10.5 14 14c-.3 3-2 5.5-5 7-1-2-3.5-3.5-5-4 2-2.5 4-4.5 6.5-6.5Z" />
-    <path d="M8.5 15.5 11 18" />
   </SpotlightIcon>
 );
 
