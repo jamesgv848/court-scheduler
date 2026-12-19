@@ -1,5 +1,11 @@
 // src/pages/PairingStats.jsx
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, {
+  useEffect,
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+} from "react";
 import {
   fetchPairingStatsRecorded,
   fetchPairingStatsScheduled,
@@ -17,6 +23,28 @@ const wbg = (p) =>
       ? "var(--yellow-dim)"
       : "var(--danger-dim)";
 
+// ── Scheduled-view helpers ────────────────────────────────────────────────────
+const MONTH_OPTIONS = [1, 3, 6];
+const DEFAULT_SCHED_SORT = { key: "all", dir: "desc" }; // "all" | "recent"
+
+// Both RPCs may order player_a / player_b differently — join on a sorted key.
+const pairKey = (a, b) => [a, b].sort().join("|");
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const fmtDate = (dt) =>
+  `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+
+// Recent window: [date - months, date - 1 day], both inclusive. Built from local
+// date parts (no toISOString, which shifts the day by timezone). The start day is
+// clamped to the target month's last day (31 Mar - 1 month = 28/29 Feb).
+function recentRange(dateStr, months) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const end = new Date(y, m - 1, d - 1);
+  const lastDay = new Date(y, m - months, 0).getDate();
+  const start = new Date(y, m - 1 - months, Math.min(d, lastDay));
+  return { start: fmtDate(start), end: fmtDate(end) };
+}
+
 export default function PairingStats() {
   const [date, setDate] = useState("");
   const [mode, setMode] = useState("recorded"); // "recorded" | "scheduled"
@@ -25,9 +53,21 @@ export default function PairingStats() {
   const [filter, setFilter] = useState("");
   const [sortBy, setSortBy] = useState({ key: "matches", dir: "desc" });
 
+  // Scheduled view only: recent-form window, its data, and its own sort state
+  const [recentMonths, setRecentMonths] = useState(3);
+  const [recentRes, setRecentRes] = useState({
+    key: null,
+    status: "idle", // "ok" | "error"
+    map: null,
+  });
+  const [schedSort, setSchedSort] = useState(DEFAULT_SCHED_SORT);
+  const loadSeq = useRef(0); // ignore responses from superseded load() calls
+  const isScheduled = mode === "scheduled" && !!date;
+
   // ── Data loader ───────────────────────────────────────────────────────────
   const load = useCallback(
     async (d = date, m = mode) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
       try {
         let data, error;
@@ -41,13 +81,15 @@ export default function PairingStats() {
             d || null,
           ));
         }
+        if (seq !== loadSeq.current) return; // a newer load superseded this one
         if (error) throw error;
         setPairs(data || []);
       } catch (err) {
+        if (seq !== loadSeq.current) return;
         console.error("PairingStats load error", err);
         setPairs([]);
       } finally {
-        setLoading(false);
+        if (seq === loadSeq.current) setLoading(false);
       }
     },
     [date, mode],
@@ -57,9 +99,44 @@ export default function PairingStats() {
     load();
   }, [load]);
 
+  // Recent form: the existing recorded-results RPC over [date - N months, date - 1].
+  // Runs in parallel with the scheduled load above; changing only the window
+  // refetches only this. recentKey makes stale responses harmless.
+  const recentKey = isScheduled ? `${date}|${recentMonths}` : null;
+  useEffect(() => {
+    if (!recentKey) return;
+    let cancelled = false;
+    const { start, end } = recentRange(date, recentMonths);
+    (async () => {
+      try {
+        const { data, error } = await fetchPairingStatsRecorded(start, end);
+        if (error) throw error;
+        const map = new Map();
+        (data || []).forEach((r) =>
+          map.set(pairKey(r.player_a, r.player_b), {
+            matches: Number(r.matches || 0),
+            wins: Number(r.wins || 0),
+          }),
+        );
+        if (!cancelled) setRecentRes({ key: recentKey, status: "ok", map });
+      } catch (err) {
+        console.error("PairingStats recent form error", err);
+        if (!cancelled)
+          setRecentRes({ key: recentKey, status: "error", map: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [recentKey, date, recentMonths]);
+  // No result for the current key yet (new date or window) → still loading
+  const recentStatus =
+    recentRes.key === recentKey ? recentRes.status : "loading";
+
   // When mode changes and a date is set, reload immediately
   function switchMode(m) {
     setMode(m);
+    setSchedSort(DEFAULT_SCHED_SORT);
     setSortBy({ key: "matches", dir: "desc" }); // reset sort — win% not valid in scheduled
     load(date, m);
   }
@@ -80,6 +157,7 @@ export default function PairingStats() {
     if (!latest) return;
     setDate(latest);
     setMode("scheduled");
+    setSchedSort(DEFAULT_SCHED_SORT);
   }
 
   // ── Normalise rows from both RPCs into a common shape ──────────────────────
@@ -153,8 +231,6 @@ export default function PairingStats() {
     sortBy.key === k ? (sortBy.dir === "desc" ? " ↓" : " ↑") : "";
 
   // ── Render helpers ────────────────────────────────────────────────────────
-  const isScheduled = mode === "scheduled" && !!date;
-
   return (
     <div className="container" style={{ paddingTop: 12 }}>
       {/* ── Filter card ──────────────────────────────────────────────────── */}
@@ -187,6 +263,7 @@ export default function PairingStats() {
                   value={date}
                   onChange={(e) => {
                     setDate(e.target.value);
+                    setSchedSort(DEFAULT_SCHED_SORT);
                     // If clearing the date, snap back to recorded mode
                     if (!e.target.value && mode === "scheduled") {
                       setMode("recorded");
@@ -217,6 +294,7 @@ export default function PairingStats() {
               onClick={() => {
                 setDate("");
                 setMode("recorded");
+                setSchedSort(DEFAULT_SCHED_SORT);
                 load("", "recorded");
               }}
               aria-label="All dates"
@@ -290,73 +368,46 @@ export default function PairingStats() {
         </div>
       </div>
 
-      {/* ── Sort buttons ─────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-        {[
-          ["matches", "Matches"],
-          ["wins", "Wins"],
-          ["winPct", "Win%"],
-        ].map(([k, l]) => {
-          const disabled = isScheduled && k === "winPct";
-          return (
-            <button
-              key={k}
-              className="btn small"
-              onClick={() => toggleSort(k)}
-              disabled={disabled}
-              style={{
-                flex: 1,
-                background:
-                  sortBy.key === k ? "var(--accent-dim)" : "var(--surface)",
-                color: disabled
-                  ? "var(--muted2)"
-                  : sortBy.key === k
-                    ? "var(--accent)"
-                    : "var(--muted)",
-                borderColor:
-                  sortBy.key === k ? "var(--accent-border)" : "var(--border)",
-                opacity: disabled ? 0.45 : 1,
-                cursor: disabled ? "not-allowed" : "pointer",
-              }}
-            >
-              {l}
-              {arr(k)}
-            </button>
-          );
-        })}
-      </div>
+      {/* ── Sort buttons (Recorded / All dates only) ─────────────────────── */}
+      {!isScheduled && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+          {[
+            ["matches", "Matches"],
+            ["wins", "Wins"],
+            ["winPct", "Win%"],
+          ].map(([k, l]) => {
+            const disabled = isScheduled && k === "winPct";
+            return (
+              <button
+                key={k}
+                className="btn small"
+                onClick={() => toggleSort(k)}
+                disabled={disabled}
+                style={{
+                  flex: 1,
+                  background:
+                    sortBy.key === k ? "var(--accent-dim)" : "var(--surface)",
+                  color: disabled
+                    ? "var(--muted2)"
+                    : sortBy.key === k
+                      ? "var(--accent)"
+                      : "var(--muted)",
+                  borderColor:
+                    sortBy.key === k ? "var(--accent-border)" : "var(--border)",
+                  opacity: disabled ? 0.45 : 1,
+                  cursor: disabled ? "not-allowed" : "pointer",
+                }}
+              >
+                {l}
+                {arr(k)}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── Results ──────────────────────────────────────────────────────── */}
       <div className="card">
-        {/* Scheduled mode info banner */}
-        {isScheduled && !loading && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 8,
-              margin: "10px 12px 0",
-              padding: "8px 10px",
-              borderRadius: 8,
-              background: "rgba(9,105,218,0.07)",
-              border: "1px solid rgba(9,105,218,0.2)",
-            }}
-          >
-            <span style={{ fontSize: 14, flexShrink: 0 }}>ℹ️</span>
-            <p
-              style={{
-                fontSize: 12,
-                color: "var(--primary)",
-                margin: 0,
-                lineHeight: 1.5,
-              }}
-            >
-              Showing all pairings scheduled for {date} — results not yet
-              recorded. Historical win% shown for context.
-            </p>
-          </div>
-        )}
-
         {loading && (
           <div style={{ padding: 16, color: "var(--muted)" }}>Loading…</div>
         )}
