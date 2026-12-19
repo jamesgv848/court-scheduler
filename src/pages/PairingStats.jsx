@@ -670,6 +670,50 @@ export default function PairingStats() {
           </div>
         )}
 
+        {/* ── Scheduled: table (wider screens) ───────────────────────────── */}
+        {isScheduled && !loading && schedSorted.length > 0 && (
+          <div className="table-wrap">
+            <table className="paired-table">
+              <thead>
+                <tr>
+                  <th style={{ cursor: "default" }}>Player A</th>
+                  <th style={{ cursor: "default" }}>Player B</th>
+                  <th style={{ cursor: "default" }}>Scheduled</th>
+                  <th
+                    aria-sort={schedAria("all")}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => toggleSched("all")}
+                  >
+                    All-time win% (games){schedArrow("all")}
+                  </th>
+                  <th
+                    aria-sort={schedAria("recent")}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => toggleSched("recent")}
+                  >
+                    Last {recentMonths} mo win% (games){schedArrow("recent")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {schedSorted.map((r) => (
+                  <tr key={`${r.player_a}|${r.player_b}`}>
+                    <td style={{ fontWeight: 600 }}>{r.name_a}</td>
+                    <td style={{ fontWeight: 600 }}>{r.name_b}</td>
+                    <td style={{ textAlign: "center" }}>×{r.matches}</td>
+                    <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                      <AllTimeCell r={r} />
+                    </td>
+                    <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                      <RecentCell r={r} status={recentStatus} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {/* ── Desktop table ──────────────────────────────────────────────── */}
         {!isScheduled && !loading && sorted.length > 0 && (
           <div className="table-wrap">
