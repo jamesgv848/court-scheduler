@@ -1640,8 +1640,8 @@ textarea:focus {
   }
 }
 
-/* Scoreboard "Session spotlight" row: date field + three 44x44 icon buttons
-   (scoped to .by-date-row, global .btn.small is unchanged) */
+/* Date row (Scoreboard "Session spotlight" and Pairing Stats): date field +
+   44x44 icon buttons (scoped to .by-date-row, global .btn.small is unchanged) */
 .by-date-row .btn {
   width: 44px;
   height: 44px;
@@ -1657,5 +1657,4 @@ textarea:focus {
 .by-date-row .date-input {
   height: 44px;
   min-width: 0;
-  font-size: 16px; /* 16px stops mobile browsers zooming on focus */
 }
