@@ -504,6 +504,10 @@ export default function ScoreboardPage() {
   const [totalSessions, setTotalSessions] = useState(0); // total sessions in period
   const [resolvedRange, setResolvedRange] = useState(null); // { start, end } for sessions filter
   const [byDate, setByDate] = useState([]);
+  // The date the rows in byDate were actually loaded for. `date` is the input's
+  // current value and can run ahead of it (or behind, if responses overlap), so
+  // the 🤝 link uses this one.
+  const [loadedDate, setLoadedDate] = useState("");
   const [date, setDate] = useState("");
   const [loadingTop, setLoadingTop] = useState(false);
   const [loadingDate, setLoadingDate] = useState(false);
@@ -641,6 +645,7 @@ export default function ScoreboardPage() {
     async (d = date) => {
       if (!d) {
         setByDate([]);
+        setLoadedDate("");
         return;
       }
       setLoadingDate(true);
@@ -649,9 +654,11 @@ export default function ScoreboardPage() {
         const { data, error } = await fetchPlayerTotalsForDate(d);
         if (error) throw error;
         setByDate((data || []).map(normalizeRow));
+        setLoadedDate(d);
       } catch (err) {
         setError(err);
         setByDate([]);
+        setLoadedDate("");
       } finally {
         setLoadingDate(false);
       }
@@ -1634,6 +1641,7 @@ export default function ScoreboardPage() {
               onClick={() => {
                 setDate("");
                 setByDate([]);
+                setLoadedDate("");
               }}
               aria-label="Clear"
               title="Clear"
@@ -1663,11 +1671,11 @@ export default function ScoreboardPage() {
               setSk={setSortKey2}
               sd={sortDir2}
               setSd={setSortDir2}
-              pairDate={date}
+              pairDate={loadedDate || null}
             />
             <div className="mobile-score-list">
               {sorted2.map((r, i) => (
-                <SBCard key={r.id} row={r} i={i} pairDate={date} />
+                <SBCard key={r.id} row={r} i={i} pairDate={loadedDate || null} />
               ))}
             </div>
           </>
