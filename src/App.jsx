@@ -8,6 +8,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import BadmintonLogo from "./components/BadmintonLogo";
+import { SignOutIcon } from "./components/ButtonIcons";
 import SchedulePage from "./pages/SchedulePage";
 import ScoreboardPage from "./pages/ScoreboardPage";
 import PlayersPage from "./pages/PlayersPage";
@@ -96,10 +97,11 @@ export default function App() {
           {user ? (
             <>
               <span
+                title={user.email}
                 style={{
                   fontSize: 11,
                   color: "var(--muted)",
-                  maxWidth: 140,
+                  minWidth: 0,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
@@ -107,8 +109,13 @@ export default function App() {
               >
                 {user.email}
               </span>
-              <button className="signout-btn" onClick={handleSignOut}>
-                ⎋ Sign Out
+              <button
+                className="signout-btn"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <SignOutIcon />
               </button>
             </>
           ) : (
