@@ -179,6 +179,7 @@ export default function PairingStats() {
   // Player multi-select: selectedIds is what filters the list; staged holds the
   // ticks while the panel is open and only becomes selectedIds on Done.
   const [players, setPlayers] = useState([]);
+  const [playersLoaded, setPlayersLoaded] = useState(false);
   const [selectedIds, setSelectedIds] = useState(initial.ids);
   const [staged, setStaged] = useState([]);
   const [open, setOpen] = useState(false);
@@ -243,18 +244,29 @@ export default function PairingStats() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Player list for the multi-select; ids from the URL that aren't real players
-  // are dropped once it arrives.
+  // are dropped once it arrives. Until then, pre-selected ids show as "Loading…"
+  // chips. If the fetch fails, the selection is cleared, so the list is never
+  // filtered by names the user cannot see.
   useEffect(() => {
     let cancelled = false;
-    fetchPlayers().then(({ data, error }) => {
-      if (cancelled || error || !data) return;
-      setPlayers(data);
-      const known = new Set(data.map((p) => p.id));
-      setSelectedIds((ids) => {
-        const kept = ids.filter((id) => known.has(id));
-        return kept.length === ids.length ? ids : kept;
-      });
-    });
+    const failed = () => {
+      if (cancelled) return;
+      setSelectedIds((ids) => (ids.length ? [] : ids));
+      setPlayersLoaded(true);
+    };
+    fetchPlayers()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error || !data) return failed();
+        setPlayers(data);
+        const known = new Set(data.map((p) => p.id));
+        setSelectedIds((ids) => {
+          const kept = ids.filter((id) => known.has(id));
+          return kept.length === ids.length ? ids : kept;
+        });
+        setPlayersLoaded(true);
+      })
+      .catch(failed);
     return () => {
       cancelled = true;
     };
@@ -623,7 +635,11 @@ export default function PairingStats() {
             >
               <div className="ms-chips">
                 {shownIds.map((id) =>
-                  nameById.has(id) ? (
+                  !playersLoaded ? (
+                    <span className="ms-chip loading" key={id}>
+                      Loading…
+                    </span>
+                  ) : nameById.has(id) ? (
                     <span className="ms-chip" key={id}>
                       {nameById.get(id)}
                       <button
@@ -691,7 +707,9 @@ export default function PairingStats() {
                     );
                   })}
                   {visiblePlayers.length === 0 && (
-                    <div className="ms-empty">No players match.</div>
+                    <div className="ms-empty">
+                      {playersLoaded ? "No players match." : "Loading players…"}
+                    </div>
                   )}
                 </div>
                 <div className="ms-foot">

@@ -1849,6 +1849,13 @@ textarea:focus {
   font-weight: 600;
   cursor: default;
 }
+.ms-chip.loading {
+  padding: 0 12px;
+  background: var(--surface2);
+  border-color: var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
 .ms-chip button {
   width: 28px;
   height: 28px;
