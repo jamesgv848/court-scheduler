@@ -34,6 +34,7 @@
   --gap: 10px;
   --max-content-width: 430px;
   --bnav-height: 60px;
+  --header-h: 48px;
 }
 
 /* ── Reset ────────────────────────────────────────── */
@@ -97,7 +98,7 @@ body {
   gap: 12px;
   background: var(--surface);
   padding: 0 14px;
-  height: 48px;
+  height: var(--header-h);
   border-bottom: 1px solid var(--border);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);
   position: sticky;
@@ -1816,6 +1817,7 @@ textarea:focus {
    The panel is rendered in flow (pushes content down), never positioned
    absolutely, so the card cannot clip it. */
 .ms-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1841,6 +1843,8 @@ textarea:focus {
   gap: 6px;
 }
 .ms-chip {
+  position: relative; /* above the .ms-toggle overlay */
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1874,12 +1878,17 @@ textarea:focus {
   font-family: inherit;
   cursor: pointer;
 }
+/* Invisible overlay across the whole field (keyboard / aria target and the
+   "All players" placeholder), so it never takes a flex slot or wraps onto its
+   own line when the chips fill the row. */
 .ms-toggle {
-  flex: 1;
-  min-width: 48px;
-  height: 32px;
-  padding: 0 4px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 40px 0 10px;
   border: none;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-family: inherit;
@@ -1918,7 +1927,9 @@ textarea:focus {
   padding: 0 14px;
 }
 .ms-list {
-  max-height: min(320px, 50vh);
+  /* 3 to 8 rows; --ms-list-max is set when the panel opens so the whole panel
+     fits between the header and the tab bar. 8 rows is the fallback. */
+  max-height: var(--ms-list-max, 352px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -2063,4 +2074,23 @@ textarea:focus {
 .match-seg button:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
+}
+
+/* Scroll target for the Players block: just under the sticky header. */
+.ms-wrap {
+  scroll-margin-top: calc(var(--header-h) + 8px);
+}
+.match-switch.is-disabled {
+  opacity: 0.5;
+}
+.match-switch.is-disabled .match-seg button {
+  cursor: not-allowed;
+}
+/* Fixed height so the page doesn't shift when the switch becomes active */
+.match-hint {
+  min-height: 16px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
 }

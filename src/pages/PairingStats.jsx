@@ -1,6 +1,7 @@
 // src/pages/PairingStats.jsx
 import React, {
   useEffect,
+  useLayoutEffect,
   useState,
   useMemo,
   useCallback,
@@ -164,6 +165,48 @@ const ChevronDown = () => (
   </svg>
 );
 
+// ── Players panel: fit the list on screen, scroll it into view ──────────────
+// Visible band = between the sticky app header and the fixed bottom tab bar.
+// Both heights are read from the real elements (.app-header, .bottom-nav),
+// which take them from --header-h and --bnav-height in index.css.
+const MS_GAP = 8; // breathing room under the header and above the tab bar
+const MS_ROW = 44;
+const MS_MIN_ROWS = 3;
+const MS_MAX_ROWS = 8;
+
+function visibleBand() {
+  const headerH = document.querySelector(".app-header")?.offsetHeight || 0;
+  const navH = document.querySelector(".bottom-nav")?.offsetHeight || 0;
+  return { top: headerH + MS_GAP, bottom: window.innerHeight - navH - MS_GAP };
+}
+
+// Cap the checklist so the whole panel (incl. the footer) fits in the band once
+// the Players block sits at the top of it: as many rows as fit, 3 to 8.
+// Measured because the field's height depends on how many chips wrap.
+function fitMsList(wrap) {
+  const panel = wrap?.querySelector(".ms-panel");
+  const list = wrap?.querySelector(".ms-list");
+  if (!panel || !list) return;
+  const { top, bottom } = visibleBand();
+  const other = wrap.getBoundingClientRect().height - list.getBoundingClientRect().height;
+  const max = Math.max(
+    MS_MIN_ROWS * MS_ROW,
+    Math.min(MS_MAX_ROWS * MS_ROW, bottom - top - other),
+  );
+  panel.style.setProperty("--ms-list-max", `${Math.floor(max)}px`);
+}
+
+// Scroll only if the block isn't already fully inside the band. The offset
+// comes from scroll-margin-top on .ms-wrap (header height + gap).
+function scrollMsIntoView(wrap) {
+  if (!wrap) return;
+  const { top, bottom } = visibleBand();
+  const r = wrap.getBoundingClientRect();
+  if (r.top >= top - 1 && r.bottom <= bottom + 1) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  wrap.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+}
+
 export default function PairingStats() {
   // Deep link from the Scoreboard: ?players=<id>[,<id>...][&date=YYYY-MM-DD].
   // Read once on mount (lazy initialisers), then removed from the URL below, so
@@ -186,6 +229,9 @@ export default function PairingStats() {
   // and is kept if the selection shrinks and grows again.
   const [matchMode, setMatchMode] = useState("any");
   const [staged, setStaged] = useState([]);
+  // While the panel is open the switch is staged with the ticks (Done commits
+  // both; Cancel / Escape / outside tap discard both).
+  const [stagedMode, setStagedMode] = useState("any");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const msRef = useRef(null);
@@ -276,21 +322,64 @@ export default function PairingStats() {
     };
   }, []);
 
-  // While the panel is open: Escape or a tap outside discards the staged ticks.
+  // While the panel is open: Escape or a click/tap outside discards the staged
+  // ticks and mode. Click-based (not pointerdown) so a drag-scroll that starts
+  // outside the panel, which never produces a click, leaves them alone. The
+  // press must also have started outside, so a drag that starts inside (e.g.
+  // selecting search text) and ends outside doesn't close it. composedPath() is
+  // used because React may already have removed the target (a chip x) by the
+  // time this document-level listener runs.
   useEffect(() => {
     if (!open) return;
+    let downInside = false;
+    const inWrap = (e) => !!msRef.current && e.composedPath().includes(msRef.current);
     const onPointerDown = (e) => {
-      if (msRef.current && !msRef.current.contains(e.target)) setOpen(false);
+      downInside = inWrap(e);
+    };
+    const onClick = (e) => {
+      const startedInside = downInside;
+      downInside = false;
+      if (!inWrap(e) && !startedInside) setOpen(false);
     };
     const onKey = (e) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey);
     };
+  }, [open]);
+
+  // On open: size the list, then scroll the Players block into view if needed
+  // (once per open). Re-fit when the chip count changes (the field's height
+  // changes) and on a width change (rotation). Height-only resizes (on-screen
+  // keyboard, address bar) are ignored, and nothing scrolls again.
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) {
+      wasOpen.current = false;
+      return;
+    }
+    fitMsList(msRef.current);
+    if (!wasOpen.current) {
+      wasOpen.current = true;
+      scrollMsIntoView(msRef.current);
+    }
+  }, [open, staged.length]);
+  useEffect(() => {
+    if (!open) return;
+    let w = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === w) return;
+      w = window.innerWidth;
+      fitMsList(msRef.current);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [open]);
 
   // Recent form: the existing recorded-results RPC over [date - N months, date - 1].
@@ -404,11 +493,22 @@ export default function PairingStats() {
     return normalized.filter((r) => sel.has(r.player_a) || sel.has(r.player_b));
   }, [normalized, selectedIds, effectiveMatchMode]);
 
+  // The switch always shows. It is active only with 2+ players selected:
+  // the staged ticks while the panel is open, the committed selection otherwise.
+  // Open: changes are staged with the ticks. Closed: they apply immediately.
+  const switchOn = (open ? staged : selectedIds).length >= 2;
+  const shownMode = switchOn && (open ? stagedMode : matchMode) === "all" ? "all" : "any";
+  function pickMode(next) {
+    if (!switchOn) return;
+    if (open) setStagedMode(next);
+    else setMatchMode(next);
+  }
   function onMatchKey(e) {
+    if (!switchOn) return;
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
     e.preventDefault();
-    const next = matchMode === "any" ? "all" : "any";
-    setMatchMode(next);
+    const next = shownMode === "any" ? "all" : "any";
+    pickMode(next);
     e.currentTarget.querySelector(`[data-mode="${next}"]`)?.focus();
   }
 
@@ -430,6 +530,7 @@ export default function PairingStats() {
       setOpen(false);
     } else {
       setStaged(selectedIds);
+      setStagedMode(matchMode);
       setSearch("");
       setOpen(true);
     }
@@ -445,6 +546,7 @@ export default function PairingStats() {
   }
   function applyStaged() {
     setSelectedIds(staged);
+    setMatchMode(stagedMode);
     setOpen(false);
   }
 
@@ -643,7 +745,7 @@ export default function PairingStats() {
           )}
 
           {/* Players multi-select */}
-          <div ref={msRef}>
+          <div ref={msRef} className="ms-wrap">
             <label className="form-label" id="ms-label">
               Players
             </label>
@@ -683,6 +785,45 @@ export default function PairingStats() {
                 </button>
               </div>
               <ChevronDown />
+            </div>
+
+            {/* Any / All switch: always shown, right under the field and above the
+                panel. Dimmed and inert until 2+ players are selected. */}
+            <div className={`match-switch${switchOn ? "" : " is-disabled"}`}>
+              <span className="match-switch-label" id="match-label">
+                Show
+              </span>
+              <div
+                className="match-seg"
+                role="radiogroup"
+                aria-labelledby="match-label"
+                aria-disabled={!switchOn}
+                aria-describedby={switchOn ? undefined : "match-hint"}
+                onKeyDown={onMatchKey}
+              >
+                {[
+                  ["any", "Any selected"],
+                  ["all", "All combinations"],
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={shownMode === key}
+                    aria-disabled={!switchOn}
+                    tabIndex={switchOn && shownMode === key ? 0 : -1}
+                    data-mode={key}
+                    onClick={() => pickMode(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {/* Fixed-height line so the page doesn't change height when the
+                second player is applied. */}
+            <div className="match-hint" id="match-hint">
+              {switchOn ? "" : "Pick 2 or more players to use this"}
             </div>
 
             {open && (
@@ -740,39 +881,6 @@ export default function PairingStats() {
                   <button type="button" className="btn success" onClick={applyStaged}>
                     Done
                   </button>
-                </div>
-              </div>
-            )}
-
-            {/* Any / All switch — only meaningful with 2+ players selected.
-                Reflects the committed selection and applies immediately. */}
-            {selectedIds.length >= 2 && (
-              <div className="match-switch">
-                <span className="match-switch-label" id="match-label">
-                  Show
-                </span>
-                <div
-                  className="match-seg"
-                  role="radiogroup"
-                  aria-labelledby="match-label"
-                  onKeyDown={onMatchKey}
-                >
-                  {[
-                    ["any", "Any selected"],
-                    ["all", "All combinations"],
-                  ].map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="radio"
-                      aria-checked={effectiveMatchMode === key}
-                      tabIndex={effectiveMatchMode === key ? 0 : -1}
-                      data-mode={key}
-                      onClick={() => setMatchMode(key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
                 </div>
               </div>
             )}
