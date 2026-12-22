@@ -822,6 +822,31 @@ export default function ScoreboardPage() {
     return id && /^[0-9a-f-]{36}$/i.test(id);
   }
 
+  // 🤝 → Pairing Stats for this player. pairDate (YYYY-MM-DD) is set for the
+  // "Scores — <date>" table only; the Overall table links without a date.
+  function PairLink({ row, pairDate }) {
+    if (!isUUID(row.id)) return null;
+    const label = `Pairing stats for ${row.name}`;
+    return (
+      <button
+        type="button"
+        className="pair-link-btn"
+        aria-label={label}
+        title={label}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          navigate(
+            `/pairing-stats?players=${encodeURIComponent(row.id)}` +
+              (pairDate ? `&date=${encodeURIComponent(pairDate)}` : ""),
+          );
+        }}
+      >
+        🤝
+      </button>
+    );
+  }
+
   // ── Sort bar ──────────────────────────────────────────────────────────────
   function SortBar({ sk, setSk, sd, setSd }) {
     const btns = [
@@ -869,7 +894,7 @@ export default function ScoreboardPage() {
   }
 
   // ── Desktop table row — includes rank movement column ─────────────────────
-  function SBRow({ row, i }) {
+  function SBRow({ row, i, pairDate }) {
     const pct = Math.min(100, Math.max(0, row.win_pct));
     const canLink = isUUID(row.id);
     const mv = rankMovement(row, i + 1);
@@ -989,12 +1014,15 @@ export default function ScoreboardPage() {
             </span>
           </div>
         </td>
+        <td style={{ padding: "4px 8px", textAlign: "right" }}>
+          <PairLink row={row} pairDate={pairDate} />
+        </td>
       </tr>
     );
   }
 
   // ── Mobile card row ───────────────────────────────────────────────────────
-  function SBCard({ row, i }) {
+  function SBCard({ row, i, pairDate }) {
     const canLink = isUUID(row.id);
     const goProfile = () => {
       if (canLink) navigate(`/players/${row.id}?from=scoreboard`);
@@ -1126,6 +1154,7 @@ export default function ScoreboardPage() {
             )}
           </div>
         </div>
+        <PairLink row={row} pairDate={pairDate} />
         {/* Win % + bar */}
         <div style={{ textAlign: "right", flexShrink: 0 }}>
           <div
@@ -1157,7 +1186,7 @@ export default function ScoreboardPage() {
     );
   }
 
-  function ScoreTable({ rows, sk, setSk, sd, setSd }) {
+  function ScoreTable({ rows, sk, setSk, sd, setSd, pairDate }) {
     return (
       <div className="table-wrap">
         <table className="paired-table">
@@ -1217,11 +1246,14 @@ export default function ScoreboardPage() {
               >
                 Win%{sk === "win_pct" ? (sd === "desc" ? " ↓" : " ↑") : ""}
               </th>
+              <th style={{ width: 44 }}>
+                <span className="sr-only">Pairing stats</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <SBRow key={r.id} row={r} i={i} />
+              <SBRow key={r.id} row={r} i={i} pairDate={pairDate} />
             ))}
           </tbody>
         </table>
@@ -1524,10 +1556,11 @@ export default function ScoreboardPage() {
               setSk={setSortKey}
               sd={sortDir}
               setSd={setSortDir}
+              pairDate={null}
             />
             <div className="mobile-score-list">
               {sorted1.map((r, i) => (
-                <SBCard key={r.id} row={r} i={i} />
+                <SBCard key={r.id} row={r} i={i} pairDate={null} />
               ))}
             </div>
           </>
@@ -1630,10 +1663,11 @@ export default function ScoreboardPage() {
               setSk={setSortKey2}
               sd={sortDir2}
               setSd={setSortDir2}
+              pairDate={date}
             />
             <div className="mobile-score-list">
               {sorted2.map((r, i) => (
-                <SBCard key={r.id} row={r} i={i} />
+                <SBCard key={r.id} row={r} i={i} pairDate={date} />
               ))}
             </div>
           </>

@@ -1982,3 +1982,25 @@ textarea:focus {
   min-height: 44px;
   padding: 0 18px;
 }
+
+/* Scoreboard rows: 🤝 button that opens Pairing Stats for that player */
+.pair-link-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pair-link-btn:active {
+  background: var(--surface3);
+}
