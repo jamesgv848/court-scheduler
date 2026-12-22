@@ -181,6 +181,10 @@ export default function PairingStats() {
   const [players, setPlayers] = useState([]);
   const [playersLoaded, setPlayersLoaded] = useState(false);
   const [selectedIds, setSelectedIds] = useState(initial.ids);
+  // "any": a pair shows if either player is selected; "all": only if both are.
+  // Applied immediately (not staged). Only takes effect with 2+ players selected,
+  // and is kept if the selection shrinks and grows again.
+  const [matchMode, setMatchMode] = useState("any");
   const [staged, setStaged] = useState([]);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -385,13 +389,28 @@ export default function PairingStats() {
     }));
   }, [pairs, mode]);
 
-  // ── Filter: a pair is shown if EITHER of its players is selected ──────────
-  // (empty selection = all pairs). Pair rows carry player ids in player_a/b.
+  // ── Filter ────────────────────────────────────────────────────────────────
+  // Empty selection = all pairs. Pair rows carry player ids in player_a/b.
+  // "any": a pair is shown if EITHER of its players is selected.
+  // "all": only if BOTH are (every played pair inside the selected group).
+  // With fewer than 2 players selected the mode is always "any".
+  const effectiveMatchMode =
+    selectedIds.length >= 2 && matchMode === "all" ? "all" : "any";
   const filtered = useMemo(() => {
     if (selectedIds.length === 0) return normalized;
     const sel = new Set(selectedIds);
+    if (effectiveMatchMode === "all")
+      return normalized.filter((r) => sel.has(r.player_a) && sel.has(r.player_b));
     return normalized.filter((r) => sel.has(r.player_a) || sel.has(r.player_b));
-  }, [normalized, selectedIds]);
+  }, [normalized, selectedIds, effectiveMatchMode]);
+
+  function onMatchKey(e) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const next = matchMode === "any" ? "all" : "any";
+    setMatchMode(next);
+    e.currentTarget.querySelector(`[data-mode="${next}"]`)?.focus();
+  }
 
   // ── Multi-select helpers ──────────────────────────────────────────────────
   const nameById = useMemo(
@@ -566,6 +585,7 @@ export default function PairingStats() {
                 setMode("recorded");
                 setSchedSort(DEFAULT_SCHED_SORT);
                 setSelectedIds([]);
+                setMatchMode("any");
                 setOpen(false);
                 load("", "recorded");
               }}
@@ -723,6 +743,39 @@ export default function PairingStats() {
                 </div>
               </div>
             )}
+
+            {/* Any / All switch — only meaningful with 2+ players selected.
+                Reflects the committed selection and applies immediately. */}
+            {selectedIds.length >= 2 && (
+              <div className="match-switch">
+                <span className="match-switch-label" id="match-label">
+                  Show
+                </span>
+                <div
+                  className="match-seg"
+                  role="radiogroup"
+                  aria-labelledby="match-label"
+                  onKeyDown={onMatchKey}
+                >
+                  {[
+                    ["any", "Any selected"],
+                    ["all", "All combinations"],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="radio"
+                      aria-checked={effectiveMatchMode === key}
+                      tabIndex={effectiveMatchMode === key ? 0 : -1}
+                      data-mode={key}
+                      onClick={() => setMatchMode(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -822,7 +875,9 @@ export default function PairingStats() {
         {!loading && sorted.length === 0 && (
           <div style={{ padding: 16, color: "var(--muted)" }}>
             {selectedIds.length > 0 && normalized.length > 0
-              ? "No pairs for the selected players."
+              ? effectiveMatchMode === "all"
+                ? "No pairs among the selected players."
+                : "No pairs for the selected players."
               : isScheduled
                 ? "No matches scheduled for this date yet."
                 : "No recorded pairs found."}
