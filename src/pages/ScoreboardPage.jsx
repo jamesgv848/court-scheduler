@@ -14,7 +14,15 @@ import {
   fetchPlayerSessionCounts,
   exportFullMatchAnalysis,
 } from "../api/supabase-actions";
-import { SkipEndIcon, BroomIcon } from "../components/ButtonIcons";
+import {
+  SkipEndIcon,
+  BroomIcon,
+  FilterIcon,
+  ExportSparkleIcon,
+  CopyIcon,
+  CheckIcon,
+  SpinnerIcon,
+} from "../components/ButtonIcons";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -413,39 +421,36 @@ The JSON data follows immediately after this prompt or will be attached to the c
 ==============================================================`;
 
 // ── Copy prompt button — clipboard only, no download ─────────────────────────
+// Icon button: copy icon, then a green check for ~2.5 s after a successful copy.
 function CopyPromptButton() {
   const [copied, setCopied] = React.useState(false);
+  const timer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(ANALYSIS_PROMPT);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2500);
     } catch {
       alert("Could not copy automatically. Please copy the prompt manually.");
     }
   }
   return (
-    <button
-      onClick={handleCopy}
-      title="Copy the analysis prompt — paste into AI chat before pasting the exported JSON data"
-      style={{
-        background: "none",
-        border: "none",
-        padding: 0,
-        cursor: "pointer",
-        fontFamily: "inherit",
-        fontSize: 11,
-        color: copied ? "var(--success)" : "var(--muted2)",
-        textDecoration: "underline",
-        textDecorationStyle: "dotted",
-        textDecorationColor: copied ? "var(--success)" : "rgba(0,0,0,0.2)",
-        textUnderlineOffset: 2,
-        transition: "color .15s",
-        whiteSpace: "nowrap",
-      }}
-    >
-      {copied ? "✓ Analysis prompt copied" : "📋 Copy analysis prompt"}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`btn small${copied ? " is-done" : ""}`}
+        onClick={handleCopy}
+        aria-label="Copy analysis prompt"
+        title="Copy analysis prompt"
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? "Analysis prompt copied" : ""}
+      </span>
+    </>
   );
 }
 
@@ -1259,68 +1264,47 @@ export default function ScoreboardPage() {
       {/* ── Filter card ────────────────────────────────────────────────────── */}
       <div className="card">
         <div className="card-body">
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              marginBottom: 10,
-            }}
-          >
-            {/* Period dropdown */}
-            <div>
-              <label className="form-label">Period</label>
-              <select
-                value={periodSel}
-                onChange={(e) => setPeriodSel(e.target.value)}
-              >
-                <option value="all">All time</option>
-                <option value="last5">Last 5 sessions</option>
-                <option value="last10">Last 10 sessions</option>
-                <option value="last20">Last 20 sessions</option>
-                <option value="thisyear">This year ({THIS_YEAR})</option>
-                <option value="lastyear">Last year ({LAST_YEAR})</option>
-                <option value="custom">Custom…</option>
-              </select>
-            </div>
+          <label className="form-label" htmlFor="score-period">
+            Period
+          </label>
+          <div className="score-controls">
+            <select
+              id="score-period"
+              value={periodSel}
+              onChange={(e) => setPeriodSel(e.target.value)}
+            >
+              <option value="all">All time</option>
+              <option value="last5">Last 5 sessions</option>
+              <option value="last10">Last 10 sessions</option>
+              <option value="last20">Last 20 sessions</option>
+              <option value="thisyear">This year ({THIS_YEAR})</option>
+              <option value="lastyear">Last year ({LAST_YEAR})</option>
+              <option value="custom">Custom…</option>
+            </select>
 
-            {/* Apply button */}
             <button
+              type="button"
               className="btn small"
               onClick={applyFilter}
               disabled={loadingTop}
+              aria-label="Apply period"
+              title="Apply period"
             >
-              {loadingTop ? "Loading…" : "Apply"}
+              {loadingTop ? <SpinnerIcon /> : <FilterIcon />}
             </button>
 
-            <div style={{ flex: 1 }} />
+            <button
+              type="button"
+              className={`btn small${filter.type !== "all" ? " is-active" : ""}`}
+              onClick={exportScores}
+              aria-label="Export for GPT analysis"
+              title="Export for GPT analysis"
+            >
+              <ExportSparkleIcon />
+            </button>
 
-            {(() => {
-              const isFiltered = filter.type !== "all";
-              const label = isFiltered
-                ? `📤 Export — ${filterLabel(filter)}`
-                : "📤 Export (GPT)";
-              return (
-                <button
-                  className="btn small"
-                  onClick={exportScores}
-                  style={
-                    isFiltered
-                      ? {
-                          background: "rgba(9,105,218,0.08)",
-                          color: "var(--primary)",
-                          borderColor: "rgba(9,105,218,0.3)",
-                        }
-                      : {}
-                  }
-                >
-                  {label}
-                </button>
-              );
-            })()}
+            <CopyPromptButton />
           </div>
-          <CopyPromptButton />
 
           {/* Custom filter panel — only shown when Custom is selected */}
           {periodSel === "custom" && (

@@ -2,11 +2,12 @@
 // Shared 20px stroke icons for icon-only buttons (e.g. the date rows on the
 // Scoreboard and Pairing pages).
 
-function ButtonIcon({ children }) {
+function ButtonIcon({ children, size = 20, className }) {
   return (
     <svg
-      width="20"
-      height="20"
+      className={className}
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -40,5 +41,43 @@ export const RefreshIcon = () => (
     <polyline points="23 4 23 10 17 10" />
     <polyline points="1 20 1 14 7 14" />
     <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+  </ButtonIcon>
+);
+
+// ── 22px icons for the Scoreboard period controls ───────────────────────────
+
+export const FilterIcon = () => (
+  <ButtonIcon size={22}>
+    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+  </ButtonIcon>
+);
+
+// Download arrow (lower left) plus a small 4-point AI sparkle (upper right)
+export const ExportSparkleIcon = () => (
+  <ButtonIcon size={22}>
+    <path d="M8 6v9" />
+    <path d="m4.5 11.5 3.5 3.5 3.5-3.5" />
+    <path d="M4 20.5h8" />
+    <path d="M18 2.5c.4 2.2 1.3 3.1 3.5 3.5-2.2.4-3.1 1.3-3.5 3.5-.4-2.2-1.3-3.1-3.5-3.5 2.2-.4 3.1-1.3 3.5-3.5Z" />
+  </ButtonIcon>
+);
+
+export const CopyIcon = () => (
+  <ButtonIcon size={22}>
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </ButtonIcon>
+);
+
+export const CheckIcon = () => (
+  <ButtonIcon size={22}>
+    <polyline points="20 6 9 17 4 12" />
+  </ButtonIcon>
+);
+
+export const SpinnerIcon = () => (
+  <ButtonIcon size={22} className="icon-spin">
+    <circle cx="12" cy="12" r="9" opacity="0.25" />
+    <path d="M21 12a9 9 0 0 0-9-9" />
   </ButtonIcon>
 );
