@@ -6,12 +6,15 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   fetchPairingStatsRecorded,
   fetchPairingStatsScheduled,
+  fetchPlayers,
 } from "../api/supabase-actions";
 import { supabase } from "../supabaseClient";
 import { SkipEndIcon, BroomIcon, RefreshIcon } from "../components/ButtonIcons";
+import { parsePairingParams } from "../utils/pairingParams";
 
 // ── Colour helpers (unchanged from original) ──────────────────────────────────
 const wc = (p) =>
@@ -144,12 +147,43 @@ function PairName({ r }) {
   );
 }
 
+const ChevronDown = () => (
+  <svg
+    className="ms-chev"
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+);
+
 export default function PairingStats() {
-  const [date, setDate] = useState("");
+  // Deep link from the Scoreboard: ?players=<id>[,<id>...][&date=YYYY-MM-DD].
+  // Read once on mount (lazy initialisers), then removed from the URL below, so
+  // refresh, Latest and Clear never re-apply them.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initial] = useState(() => parsePairingParams(searchParams));
+
+  const [date, setDate] = useState(initial.date);
   const [mode, setMode] = useState("recorded"); // "recorded" | "scheduled"
   const [pairs, setPairs] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState("");
+
+  // Player multi-select: selectedIds is what filters the list; staged holds the
+  // ticks while the panel is open and only becomes selectedIds on Done.
+  const [players, setPlayers] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(initial.ids);
+  const [staged, setStaged] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const msRef = useRef(null);
   const [sortBy, setSortBy] = useState({ key: "matches", dir: "desc" });
 
   // Scheduled view only: recent-form window, its data, and its own sort state
@@ -197,6 +231,51 @@ export default function PairingStats() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Apply-once: drop the deep-link params from the URL (replace, no new history entry)
+  useEffect(() => {
+    if (searchParams.has("players") || searchParams.has("date")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("players");
+      next.delete("date");
+      setSearchParams(next, { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Player list for the multi-select; ids from the URL that aren't real players
+  // are dropped once it arrives.
+  useEffect(() => {
+    let cancelled = false;
+    fetchPlayers().then(({ data, error }) => {
+      if (cancelled || error || !data) return;
+      setPlayers(data);
+      const known = new Set(data.map((p) => p.id));
+      setSelectedIds((ids) => {
+        const kept = ids.filter((id) => known.has(id));
+        return kept.length === ids.length ? ids : kept;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // While the panel is open: Escape or a tap outside discards the staged ticks.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e) => {
+      if (msRef.current && !msRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   // Recent form: the existing recorded-results RPC over [date - N months, date - 1].
   // Runs in parallel with the scheduled load above; changing only the window
@@ -294,17 +373,49 @@ export default function PairingStats() {
     }));
   }, [pairs, mode]);
 
-  // ── Filter ────────────────────────────────────────────────────────────────
+  // ── Filter: a pair is shown if EITHER of its players is selected ──────────
+  // (empty selection = all pairs). Pair rows carry player ids in player_a/b.
   const filtered = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    return f
-      ? normalized.filter(
-          (r) =>
-            r.name_a.toLowerCase().includes(f) ||
-            r.name_b.toLowerCase().includes(f),
-        )
-      : normalized;
-  }, [normalized, filter]);
+    if (selectedIds.length === 0) return normalized;
+    const sel = new Set(selectedIds);
+    return normalized.filter((r) => sel.has(r.player_a) || sel.has(r.player_b));
+  }, [normalized, selectedIds]);
+
+  // ── Multi-select helpers ──────────────────────────────────────────────────
+  const nameById = useMemo(
+    () => new Map(players.map((p) => [p.id, p.name])),
+    [players],
+  );
+  const shownIds = open ? staged : selectedIds;
+  const visiblePlayers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q
+      ? players.filter((p) => (p.name || "").toLowerCase().includes(q))
+      : players;
+  }, [players, search]);
+
+  function togglePanel() {
+    if (open) {
+      setOpen(false);
+    } else {
+      setStaged(selectedIds);
+      setSearch("");
+      setOpen(true);
+    }
+  }
+  function toggleStaged(id) {
+    setStaged((cur) =>
+      cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+    );
+  }
+  function removeChip(id) {
+    if (open) setStaged((cur) => cur.filter((x) => x !== id));
+    else setSelectedIds((cur) => cur.filter((x) => x !== id));
+  }
+  function applyStaged() {
+    setSelectedIds(staged);
+    setOpen(false);
+  }
 
   // ── Sort — win% disabled in scheduled mode ────────────────────────────────
   const sorted = useMemo(() => {
@@ -442,6 +553,8 @@ export default function PairingStats() {
                 setDate("");
                 setMode("recorded");
                 setSchedSort(DEFAULT_SCHED_SORT);
+                setSelectedIds([]);
+                setOpen(false);
                 load("", "recorded");
               }}
               aria-label="All dates"
@@ -497,21 +610,102 @@ export default function PairingStats() {
             </div>
           )}
 
-          {/* Search filter */}
-          <input
-            placeholder="🔍 Filter by player name…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "7px 10px",
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              fontSize: 13,
-              outline: "none",
-              fontFamily: "inherit",
-            }}
-          />
+          {/* Players multi-select */}
+          <div ref={msRef}>
+            <label className="form-label" id="ms-label">
+              Players
+            </label>
+            <div
+              className={`ms-field${open ? " open" : ""}`}
+              onClick={(e) => {
+                if (!e.target.closest(".ms-chip")) togglePanel();
+              }}
+            >
+              <div className="ms-chips">
+                {shownIds.map((id) =>
+                  nameById.has(id) ? (
+                    <span className="ms-chip" key={id}>
+                      {nameById.get(id)}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${nameById.get(id)}`}
+                        onClick={() => removeChip(id)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : null,
+                )}
+                <button
+                  type="button"
+                  className="ms-toggle"
+                  aria-expanded={open}
+                  aria-controls="ms-panel"
+                  aria-labelledby="ms-label"
+                >
+                  {shownIds.length === 0 ? "All players" : ""}
+                </button>
+              </div>
+              <ChevronDown />
+            </div>
+
+            {open && (
+              <div className="ms-panel" id="ms-panel" role="group" aria-label="Choose players">
+                <div className="ms-tools">
+                  <input
+                    type="text"
+                    className="ms-search"
+                    placeholder="🔍 Search players…"
+                    aria-label="Search players"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => setStaged(players.map((p) => p.id))}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => setStaged([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="ms-list">
+                  {visiblePlayers.map((p) => {
+                    const on = staged.includes(p.id);
+                    return (
+                      <label className={`ms-row${on ? " on" : ""}`} key={p.id}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() => toggleStaged(p.id)}
+                        />
+                        <span className="ms-box" aria-hidden="true" />
+                        <span className="ms-name">{p.name}</span>
+                      </label>
+                    );
+                  })}
+                  {visiblePlayers.length === 0 && (
+                    <div className="ms-empty">No players match.</div>
+                  )}
+                </div>
+                <div className="ms-foot">
+                  <span className="ms-count">{staged.length} selected</span>
+                  <button type="button" className="btn" onClick={() => setOpen(false)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn success" onClick={applyStaged}>
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -609,9 +803,11 @@ export default function PairingStats() {
         )}
         {!loading && sorted.length === 0 && (
           <div style={{ padding: 16, color: "var(--muted)" }}>
-            {isScheduled
-              ? "No matches scheduled for this date yet."
-              : "No recorded pairs found."}
+            {selectedIds.length > 0 && normalized.length > 0
+              ? "No pairs for the selected players."
+              : isScheduled
+                ? "No matches scheduled for this date yet."
+                : "No recorded pairs found."}
           </div>
         )}
 
