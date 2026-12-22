@@ -34,6 +34,7 @@
   --gap: 10px;
   --max-content-width: 430px;
   --bnav-height: 60px;
+  --header-h: 48px;
 }
 
 /* ── Reset ────────────────────────────────────────── */
@@ -97,7 +98,7 @@ body {
   gap: 12px;
   background: var(--surface);
   padding: 0 14px;
-  height: 48px;
+  height: var(--header-h);
   border-bottom: 1px solid var(--border);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);
   position: sticky;
@@ -108,6 +109,7 @@ body {
   display: flex;
   align-items: center;
   gap: 9px;
+  flex: none;
 }
 .logo {
   width: 28px;
@@ -135,6 +137,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 /* hide old desktop nav — bottom nav replaces it */
 .nav-buttons {
@@ -324,15 +327,18 @@ body {
 }
 
 .signout-btn {
-  padding: 4px 9px;
-  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 10px;
   border: 1px solid var(--danger-border);
   background: var(--danger-dim);
   color: var(--danger);
-  font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
-  font-family: inherit;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1533,6 +1539,94 @@ textarea:focus {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* Pairing Stats, Scheduled view: compact one-line rows (phones; the table
+   takes over above 720px, same breakpoint as .pair-row-card) */
+.sched-list {
+  display: block;
+}
+@media (min-width: 721px) {
+  .sched-list {
+    display: none;
+  }
+}
+.sched-head,
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid transparent;
+}
+.sched-head {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  background: var(--surface2);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.sched-row {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.sched-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.sched-nowrap {
+  white-space: nowrap;
+}
+.sched-x {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.sched-col {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.sched-col.all {
+  width: 66px;
+}
+.sched-col.recent {
+  width: 78px;
+}
+/* Scheduled table: headers never wrap; the sort-arrow slot has a fixed width */
+.sched-table th {
+  white-space: nowrap;
+}
+.sched-arrow {
+  display: inline-block;
+  width: 1em;
+  margin-left: 2px;
+  text-align: center;
+}
+.sched-hbtn {
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sched-hbtn.active {
+  color: var(--text);
+}
 .pair-row-grid {
   display: flex;
   justify-content: space-between;
@@ -1640,8 +1734,8 @@ textarea:focus {
   }
 }
 
-/* Scoreboard "Session spotlight" row: date field + three 44x44 icon buttons
-   (scoped to .by-date-row, global .btn.small is unchanged) */
+/* Date row (Scoreboard "Session spotlight" and Pairing Stats): date field +
+   44x44 icon buttons (scoped to .by-date-row, global .btn.small is unchanged) */
 .by-date-row .btn {
   width: 44px;
   height: 44px;
@@ -1657,5 +1751,346 @@ textarea:focus {
 .by-date-row .date-input {
   height: 44px;
   min-width: 0;
-  font-size: 16px; /* 16px stops mobile browsers zooming on focus */
+}
+
+/* Scoreboard period controls: [select][Apply][Export][Copy] on one row.
+   The select takes the free space; the three 44px icon buttons stay fixed at
+   the right, so nothing moves when the selected period changes. */
+.score-controls {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.score-controls select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.score-controls .btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  flex: none;
+}
+.score-controls .btn.is-active {
+  background: var(--primary-dim);
+  color: var(--primary);
+  border-color: var(--primary-border);
+}
+.score-controls .btn.is-done {
+  background: var(--success-dim);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+.icon-spin {
+  animation: icon-spin 0.8s linear infinite;
+}
+@keyframes icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-spin {
+    animation-duration: 2.4s;
+  }
+}
+/* Visually hidden, still announced by screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Pairing: player multi-select ─────────────────────────────────────────
+   The panel is rendered in flow (pushes content down), never positioned
+   absolutely, so the card cannot clip it. */
+.ms-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 8px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ms-field.open,
+.ms-field:focus-within {
+  border-color: var(--primary-border);
+  box-shadow: 0 0 0 3px var(--primary-dim);
+}
+.ms-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ms-chip {
+  position: relative; /* above the .ms-toggle overlay */
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  border-radius: 16px;
+  background: var(--primary-dim);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: default;
+}
+.ms-chip.loading {
+  padding: 0 12px;
+  background: var(--surface2);
+  border-color: var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
+.ms-chip button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* Invisible overlay across the whole field (keyboard / aria target and the
+   "All players" placeholder), so it never takes a flex slot or wraps onto its
+   own line when the chips fill the row. */
+.ms-toggle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 40px 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-chev {
+  flex: none;
+  transition: transform 0.15s;
+}
+.ms-field.open .ms-chev {
+  transform: rotate(180deg);
+}
+.ms-panel {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.ms-tools {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.ms-panel input.ms-search {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  font-size: 16px; /* >= 16px so iOS does not zoom on focus */
+}
+.ms-tools .btn {
+  height: 44px;
+  padding: 0 14px;
+}
+.ms-list {
+  /* 3 to 8 rows; --ms-list-max is set when the panel opens so the whole panel
+     fits between the header and the tab bar. 8 rows is the fallback. */
+  max-height: var(--ms-list-max, 352px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.ms-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ms-row.on {
+  background: var(--primary-dim);
+  font-weight: 600;
+}
+.ms-row input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.ms-box {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--muted2);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.ms-row.on .ms-box {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.ms-row.on .ms-box::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 2px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--surface);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.ms-row input:focus-visible + .ms-box {
+  box-shadow: 0 0 0 3px var(--primary-dim);
+  border-color: var(--primary);
+}
+.ms-empty {
+  padding: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ms-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.ms-count {
+  flex: 1;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ms-foot .btn {
+  min-height: 44px;
+  padding: 0 18px;
+}
+
+/* Scoreboard rows: 🤝 button that opens Pairing Stats for that player */
+.pair-link-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pair-link-btn:active {
+  background: var(--surface3);
+}
+.match-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.match-switch-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.match-seg {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.match-seg button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.match-seg button[aria-checked="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 700;
+}
+.match-seg button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Scroll target for the Players block: just under the sticky header. */
+.ms-wrap {
+  scroll-margin-top: calc(var(--header-h) + 8px);
+}
+.match-switch.is-disabled {
+  opacity: 0.5;
+}
+.match-switch.is-disabled .match-seg button {
+  cursor: not-allowed;
+}
+/* Fixed height so the page doesn't shift when the switch becomes active */
+.match-hint {
+  min-height: 16px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
 }

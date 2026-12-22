@@ -483,7 +483,6 @@ export default function ImportSchedulePage() {
       <div className="card" style={{ marginBottom: 10 }}>
         <div className="card-header">
           <span className="card-title">💡 Generate AI Prompt</span>
-          <span className="badge blue">{selected.length} selected</span>
         </div>
         <div className="card-body">
           {/* Date + Courts + Rounds */}
@@ -572,6 +571,7 @@ export default function ImportSchedulePage() {
               >
                 None
               </button>
+              <span className="badge blue">{selected.length} selected</span>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {players.map((p) => {
