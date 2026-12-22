@@ -1,17 +1,21 @@
 // src/pages/PairingStats.jsx
 import React, {
   useEffect,
+  useLayoutEffect,
   useState,
   useMemo,
   useCallback,
   useRef,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   fetchPairingStatsRecorded,
   fetchPairingStatsScheduled,
+  fetchPlayers,
 } from "../api/supabase-actions";
 import { supabase } from "../supabaseClient";
 import { SkipEndIcon, BroomIcon, RefreshIcon } from "../components/ButtonIcons";
+import { parsePairingParams } from "../utils/pairingParams";
 
 // ── Colour helpers (unchanged from original) ──────────────────────────────────
 const wc = (p) =>
@@ -144,12 +148,93 @@ function PairName({ r }) {
   );
 }
 
+const ChevronDown = () => (
+  <svg
+    className="ms-chev"
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+);
+
+// ── Players panel: fit the list on screen, scroll it into view ──────────────
+// Visible band = between the sticky app header and the fixed bottom tab bar.
+// Both heights are read from the real elements (.app-header, .bottom-nav),
+// which take them from --header-h and --bnav-height in index.css.
+const MS_GAP = 8; // breathing room under the header and above the tab bar
+const MS_ROW = 44;
+const MS_MIN_ROWS = 3;
+const MS_MAX_ROWS = 8;
+
+function visibleBand() {
+  const headerH = document.querySelector(".app-header")?.offsetHeight || 0;
+  const navH = document.querySelector(".bottom-nav")?.offsetHeight || 0;
+  return { top: headerH + MS_GAP, bottom: window.innerHeight - navH - MS_GAP };
+}
+
+// Cap the checklist so the whole panel (incl. the footer) fits in the band once
+// the Players block sits at the top of it: as many rows as fit, 3 to 8.
+// Measured because the field's height depends on how many chips wrap.
+function fitMsList(wrap) {
+  const panel = wrap?.querySelector(".ms-panel");
+  const list = wrap?.querySelector(".ms-list");
+  if (!panel || !list) return;
+  const { top, bottom } = visibleBand();
+  const other = wrap.getBoundingClientRect().height - list.getBoundingClientRect().height;
+  const max = Math.max(
+    MS_MIN_ROWS * MS_ROW,
+    Math.min(MS_MAX_ROWS * MS_ROW, bottom - top - other),
+  );
+  panel.style.setProperty("--ms-list-max", `${Math.floor(max)}px`);
+}
+
+// Scroll only if the block isn't already fully inside the band. The offset
+// comes from scroll-margin-top on .ms-wrap (header height + gap).
+function scrollMsIntoView(wrap) {
+  if (!wrap) return;
+  const { top, bottom } = visibleBand();
+  const r = wrap.getBoundingClientRect();
+  if (r.top >= top - 1 && r.bottom <= bottom + 1) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  wrap.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+}
+
 export default function PairingStats() {
-  const [date, setDate] = useState("");
+  // Deep link from the Scoreboard: ?players=<id>[,<id>...][&date=YYYY-MM-DD].
+  // Read once on mount (lazy initialisers), then removed from the URL below, so
+  // refresh, Latest and Clear never re-apply them.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initial] = useState(() => parsePairingParams(searchParams));
+
+  const [date, setDate] = useState(initial.date);
   const [mode, setMode] = useState("recorded"); // "recorded" | "scheduled"
   const [pairs, setPairs] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState("");
+
+  // Player multi-select: selectedIds is what filters the list; staged holds the
+  // ticks while the panel is open and only becomes selectedIds on Done.
+  const [players, setPlayers] = useState([]);
+  const [playersLoaded, setPlayersLoaded] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(initial.ids);
+  // "any": a pair shows if either player is selected; "all": only if both are.
+  // Applied immediately (not staged). Only takes effect with 2+ players selected,
+  // and is kept if the selection shrinks and grows again.
+  const [matchMode, setMatchMode] = useState("any");
+  const [staged, setStaged] = useState([]);
+  // While the panel is open the switch is staged with the ticks (Done commits
+  // both; Cancel / Escape / outside tap discard both).
+  const [stagedMode, setStagedMode] = useState("any");
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const msRef = useRef(null);
   const [sortBy, setSortBy] = useState({ key: "matches", dir: "desc" });
 
   // Scheduled view only: recent-form window, its data, and its own sort state
@@ -197,6 +282,105 @@ export default function PairingStats() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Apply-once: drop the deep-link params from the URL (replace, no new history entry)
+  useEffect(() => {
+    if (searchParams.has("players") || searchParams.has("date")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("players");
+      next.delete("date");
+      setSearchParams(next, { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Player list for the multi-select; ids from the URL that aren't real players
+  // are dropped once it arrives. Until then, pre-selected ids show as "Loading…"
+  // chips. If the fetch fails, the selection is cleared, so the list is never
+  // filtered by names the user cannot see.
+  useEffect(() => {
+    let cancelled = false;
+    const failed = () => {
+      if (cancelled) return;
+      setSelectedIds((ids) => (ids.length ? [] : ids));
+      setPlayersLoaded(true);
+    };
+    fetchPlayers()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error || !data) return failed();
+        setPlayers(data);
+        const known = new Set(data.map((p) => p.id));
+        setSelectedIds((ids) => {
+          const kept = ids.filter((id) => known.has(id));
+          return kept.length === ids.length ? ids : kept;
+        });
+        setPlayersLoaded(true);
+      })
+      .catch(failed);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // While the panel is open: Escape or a click/tap outside discards the staged
+  // ticks and mode. Click-based (not pointerdown) so a drag-scroll that starts
+  // outside the panel, which never produces a click, leaves them alone. The
+  // press must also have started outside, so a drag that starts inside (e.g.
+  // selecting search text) and ends outside doesn't close it. composedPath() is
+  // used because React may already have removed the target (a chip x) by the
+  // time this document-level listener runs.
+  useEffect(() => {
+    if (!open) return;
+    let downInside = false;
+    const inWrap = (e) => !!msRef.current && e.composedPath().includes(msRef.current);
+    const onPointerDown = (e) => {
+      downInside = inWrap(e);
+    };
+    const onClick = (e) => {
+      const startedInside = downInside;
+      downInside = false;
+      if (!inWrap(e) && !startedInside) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // On open: size the list, then scroll the Players block into view if needed
+  // (once per open). Re-fit when the chip count changes (the field's height
+  // changes) and on a width change (rotation). Height-only resizes (on-screen
+  // keyboard, address bar) are ignored, and nothing scrolls again.
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) {
+      wasOpen.current = false;
+      return;
+    }
+    fitMsList(msRef.current);
+    if (!wasOpen.current) {
+      wasOpen.current = true;
+      scrollMsIntoView(msRef.current);
+    }
+  }, [open, staged.length]);
+  useEffect(() => {
+    if (!open) return;
+    let w = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === w) return;
+      w = window.innerWidth;
+      fitMsList(msRef.current);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
 
   // Recent form: the existing recorded-results RPC over [date - N months, date - 1].
   // Runs in parallel with the scheduled load above; changing only the window
@@ -295,16 +479,76 @@ export default function PairingStats() {
   }, [pairs, mode]);
 
   // ── Filter ────────────────────────────────────────────────────────────────
+  // Empty selection = all pairs. Pair rows carry player ids in player_a/b.
+  // "any": a pair is shown if EITHER of its players is selected.
+  // "all": only if BOTH are (every played pair inside the selected group).
+  // With fewer than 2 players selected the mode is always "any".
+  const effectiveMatchMode =
+    selectedIds.length >= 2 && matchMode === "all" ? "all" : "any";
   const filtered = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    return f
-      ? normalized.filter(
-          (r) =>
-            r.name_a.toLowerCase().includes(f) ||
-            r.name_b.toLowerCase().includes(f),
-        )
-      : normalized;
-  }, [normalized, filter]);
+    if (selectedIds.length === 0) return normalized;
+    const sel = new Set(selectedIds);
+    if (effectiveMatchMode === "all")
+      return normalized.filter((r) => sel.has(r.player_a) && sel.has(r.player_b));
+    return normalized.filter((r) => sel.has(r.player_a) || sel.has(r.player_b));
+  }, [normalized, selectedIds, effectiveMatchMode]);
+
+  // The switch always shows. It is active only with 2+ players selected:
+  // the staged ticks while the panel is open, the committed selection otherwise.
+  // Open: changes are staged with the ticks. Closed: they apply immediately.
+  const switchOn = (open ? staged : selectedIds).length >= 2;
+  const shownMode = switchOn && (open ? stagedMode : matchMode) === "all" ? "all" : "any";
+  function pickMode(next) {
+    if (!switchOn) return;
+    if (open) setStagedMode(next);
+    else setMatchMode(next);
+  }
+  function onMatchKey(e) {
+    if (!switchOn) return;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const next = shownMode === "any" ? "all" : "any";
+    pickMode(next);
+    e.currentTarget.querySelector(`[data-mode="${next}"]`)?.focus();
+  }
+
+  // ── Multi-select helpers ──────────────────────────────────────────────────
+  const nameById = useMemo(
+    () => new Map(players.map((p) => [p.id, p.name])),
+    [players],
+  );
+  const shownIds = open ? staged : selectedIds;
+  const visiblePlayers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q
+      ? players.filter((p) => (p.name || "").toLowerCase().includes(q))
+      : players;
+  }, [players, search]);
+
+  function togglePanel() {
+    if (open) {
+      setOpen(false);
+    } else {
+      setStaged(selectedIds);
+      setStagedMode(matchMode);
+      setSearch("");
+      setOpen(true);
+    }
+  }
+  function toggleStaged(id) {
+    setStaged((cur) =>
+      cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+    );
+  }
+  function removeChip(id) {
+    if (open) setStaged((cur) => cur.filter((x) => x !== id));
+    else setSelectedIds((cur) => cur.filter((x) => x !== id));
+  }
+  function applyStaged() {
+    setSelectedIds(staged);
+    setMatchMode(stagedMode);
+    setOpen(false);
+  }
 
   // ── Sort — win% disabled in scheduled mode ────────────────────────────────
   const sorted = useMemo(() => {
@@ -442,6 +686,9 @@ export default function PairingStats() {
                 setDate("");
                 setMode("recorded");
                 setSchedSort(DEFAULT_SCHED_SORT);
+                setSelectedIds([]);
+                setMatchMode("any");
+                setOpen(false);
                 load("", "recorded");
               }}
               aria-label="All dates"
@@ -497,21 +744,147 @@ export default function PairingStats() {
             </div>
           )}
 
-          {/* Search filter */}
-          <input
-            placeholder="🔍 Filter by player name…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "7px 10px",
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              fontSize: 13,
-              outline: "none",
-              fontFamily: "inherit",
-            }}
-          />
+          {/* Players multi-select */}
+          <div ref={msRef} className="ms-wrap">
+            <label className="form-label" id="ms-label">
+              Players
+            </label>
+            <div
+              className={`ms-field${open ? " open" : ""}`}
+              onClick={(e) => {
+                if (!e.target.closest(".ms-chip")) togglePanel();
+              }}
+            >
+              <div className="ms-chips">
+                {shownIds.map((id) =>
+                  !playersLoaded ? (
+                    <span className="ms-chip loading" key={id}>
+                      Loading…
+                    </span>
+                  ) : nameById.has(id) ? (
+                    <span className="ms-chip" key={id}>
+                      {nameById.get(id)}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${nameById.get(id)}`}
+                        onClick={() => removeChip(id)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : null,
+                )}
+                <button
+                  type="button"
+                  className="ms-toggle"
+                  aria-expanded={open}
+                  aria-controls="ms-panel"
+                  aria-labelledby="ms-label"
+                >
+                  {shownIds.length === 0 ? "All players" : ""}
+                </button>
+              </div>
+              <ChevronDown />
+            </div>
+
+            {/* Any / All switch: always shown, right under the field and above the
+                panel. Dimmed and inert until 2+ players are selected. */}
+            <div className={`match-switch${switchOn ? "" : " is-disabled"}`}>
+              <span className="match-switch-label" id="match-label">
+                Show
+              </span>
+              <div
+                className="match-seg"
+                role="radiogroup"
+                aria-labelledby="match-label"
+                aria-disabled={!switchOn}
+                aria-describedby={switchOn ? undefined : "match-hint"}
+                onKeyDown={onMatchKey}
+              >
+                {[
+                  ["any", "Any selected"],
+                  ["all", "All combinations"],
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={shownMode === key}
+                    aria-disabled={!switchOn}
+                    tabIndex={switchOn && shownMode === key ? 0 : -1}
+                    data-mode={key}
+                    onClick={() => pickMode(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {/* Fixed-height line so the page doesn't change height when the
+                second player is applied. */}
+            <div className="match-hint" id="match-hint">
+              {switchOn ? "" : "Pick 2 or more players to use this"}
+            </div>
+
+            {open && (
+              <div className="ms-panel" id="ms-panel" role="group" aria-label="Choose players">
+                <div className="ms-tools">
+                  <input
+                    type="text"
+                    className="ms-search"
+                    placeholder="🔍 Search players…"
+                    aria-label="Search players"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => setStaged(players.map((p) => p.id))}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => setStaged([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="ms-list">
+                  {visiblePlayers.map((p) => {
+                    const on = staged.includes(p.id);
+                    return (
+                      <label className={`ms-row${on ? " on" : ""}`} key={p.id}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() => toggleStaged(p.id)}
+                        />
+                        <span className="ms-box" aria-hidden="true" />
+                        <span className="ms-name">{p.name}</span>
+                      </label>
+                    );
+                  })}
+                  {visiblePlayers.length === 0 && (
+                    <div className="ms-empty">
+                      {playersLoaded ? "No players match." : "Loading players…"}
+                    </div>
+                  )}
+                </div>
+                <div className="ms-foot">
+                  <span className="ms-count">{staged.length} selected</span>
+                  <button type="button" className="btn" onClick={() => setOpen(false)}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn success" onClick={applyStaged}>
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -609,9 +982,13 @@ export default function PairingStats() {
         )}
         {!loading && sorted.length === 0 && (
           <div style={{ padding: 16, color: "var(--muted)" }}>
-            {isScheduled
-              ? "No matches scheduled for this date yet."
-              : "No recorded pairs found."}
+            {selectedIds.length > 0 && normalized.length > 0
+              ? effectiveMatchMode === "all"
+                ? "No pairs among the selected players."
+                : "No pairs for the selected players."
+              : isScheduled
+                ? "No matches scheduled for this date yet."
+                : "No recorded pairs found."}
           </div>
         )}
 

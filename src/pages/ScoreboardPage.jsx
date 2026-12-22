@@ -14,7 +14,15 @@ import {
   fetchPlayerSessionCounts,
   exportFullMatchAnalysis,
 } from "../api/supabase-actions";
-import { SkipEndIcon, BroomIcon } from "../components/ButtonIcons";
+import {
+  SkipEndIcon,
+  BroomIcon,
+  FilterIcon,
+  ExportSparkleIcon,
+  CopyIcon,
+  CheckIcon,
+  SpinnerIcon,
+} from "../components/ButtonIcons";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -413,39 +421,36 @@ The JSON data follows immediately after this prompt or will be attached to the c
 ==============================================================`;
 
 // ── Copy prompt button — clipboard only, no download ─────────────────────────
+// Icon button: copy icon, then a green check for ~2.5 s after a successful copy.
 function CopyPromptButton() {
   const [copied, setCopied] = React.useState(false);
+  const timer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(ANALYSIS_PROMPT);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2500);
     } catch {
       alert("Could not copy automatically. Please copy the prompt manually.");
     }
   }
   return (
-    <button
-      onClick={handleCopy}
-      title="Copy the analysis prompt — paste into AI chat before pasting the exported JSON data"
-      style={{
-        background: "none",
-        border: "none",
-        padding: 0,
-        cursor: "pointer",
-        fontFamily: "inherit",
-        fontSize: 11,
-        color: copied ? "var(--success)" : "var(--muted2)",
-        textDecoration: "underline",
-        textDecorationStyle: "dotted",
-        textDecorationColor: copied ? "var(--success)" : "rgba(0,0,0,0.2)",
-        textUnderlineOffset: 2,
-        transition: "color .15s",
-        whiteSpace: "nowrap",
-      }}
-    >
-      {copied ? "✓ Analysis prompt copied" : "📋 Copy analysis prompt"}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`btn small${copied ? " is-done" : ""}`}
+        onClick={handleCopy}
+        aria-label="Copy analysis prompt"
+        title="Copy analysis prompt"
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? "Analysis prompt copied" : ""}
+      </span>
+    </>
   );
 }
 
@@ -499,9 +504,19 @@ export default function ScoreboardPage() {
   const [totalSessions, setTotalSessions] = useState(0); // total sessions in period
   const [resolvedRange, setResolvedRange] = useState(null); // { start, end } for sessions filter
   const [byDate, setByDate] = useState([]);
+  // The date the rows in byDate were actually loaded for. `date` is the input's
+  // current value and can run ahead of it (or behind, if responses overlap), so
+  // the 🤝 link uses this one.
+  const [loadedDate, setLoadedDate] = useState("");
   const [date, setDate] = useState("");
   const [loadingTop, setLoadingTop] = useState(false);
   const [loadingDate, setLoadingDate] = useState(false);
+  // Request counters: a response is applied only if it is still the latest
+  // request of its kind (same pattern as PairingStats' loadSeq). Without this,
+  // overlapping responses can land out of order and leave the rows, loadedDate
+  // and the Overall table describing an older request than the one on screen.
+  const topSeq = useRef(0);
+  const dateSeq = useRef(0); // shared by loadByDate, loadLatest and Clear
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState("wins");
   const [sortDir, setSortDir] = useState("desc");
@@ -563,6 +578,7 @@ export default function ScoreboardPage() {
   // ── Load top leaderboard ───────────────────────────────────────────────────
   const loadTop = useCallback(
     async (f = filter) => {
+      const seq = ++topSeq.current;
       setLoadingTop(true);
       setError(null);
       try {
@@ -570,6 +586,7 @@ export default function ScoreboardPage() {
         let p_start, p_end;
         if (f.type === "sessions") {
           const range = await resolveSessionRange(f.n);
+          if (seq !== topSeq.current) return; // superseded by a newer load
           p_start = range.start;
           p_end = range.end;
           // store resolved dates back into filter for comparison
@@ -582,6 +599,7 @@ export default function ScoreboardPage() {
 
         // Main fetch
         const { data, error } = await fetchPlayerTotalsForRange(p_start, p_end);
+        if (seq !== topSeq.current) return;
         if (error) throw error;
         setOverall((data || []).map(normalizeRow));
 
@@ -591,6 +609,7 @@ export default function ScoreboardPage() {
             p_start,
             p_end,
           );
+          if (seq !== topSeq.current) return;
           const countMap = {};
           let maxSessions = 0;
           for (const row of scData || []) {
@@ -608,11 +627,13 @@ export default function ScoreboardPage() {
         // Comparison fetch (for rank movement) — all types except "all"
         if (f.type !== "all") {
           const compRange = await resolveComparisonRange(f);
+          if (seq !== topSeq.current) return;
           if (compRange) {
             const { data: cdata } = await fetchPlayerTotalsForRange(
               compRange.p_start,
               compRange.p_end,
             );
+            if (seq !== topSeq.current) return;
             setComparison((cdata || []).map(normalizeRow));
           } else {
             setComparison([]);
@@ -621,11 +642,12 @@ export default function ScoreboardPage() {
           setComparison([]);
         }
       } catch (err) {
+        if (seq !== topSeq.current) return;
         setError(err);
         setOverall([]);
         setComparison([]);
       } finally {
-        setLoadingTop(false);
+        if (seq === topSeq.current) setLoadingTop(false);
       }
     },
     [filter],
@@ -634,21 +656,28 @@ export default function ScoreboardPage() {
   // ── Load by date (bottom table, unchanged) ─────────────────────────────────
   const loadByDate = useCallback(
     async (d = date) => {
+      const seq = ++dateSeq.current;
       if (!d) {
         setByDate([]);
+        setLoadedDate("");
+        setLoadingDate(false);
         return;
       }
       setLoadingDate(true);
       setError(null);
       try {
         const { data, error } = await fetchPlayerTotalsForDate(d);
+        if (seq !== dateSeq.current) return; // a newer request superseded this one
         if (error) throw error;
         setByDate((data || []).map(normalizeRow));
+        setLoadedDate(d);
       } catch (err) {
+        if (seq !== dateSeq.current) return;
         setError(err);
         setByDate([]);
+        setLoadedDate("");
       } finally {
-        setLoadingDate(false);
+        if (seq === dateSeq.current) setLoadingDate(false);
       }
     },
     [date],
@@ -656,7 +685,10 @@ export default function ScoreboardPage() {
 
   // ── Jump to the newest session date ────────────────────────────────────────
   async function loadLatest() {
+    const seq = dateSeq.current; // snapshot, not a bump: don't cancel a load already in flight
     const { data, error } = await fetchSessionDates(1);
+    // If the user picked or cleared a date while this was in flight, theirs wins.
+    if (seq !== dateSeq.current) return;
     if (error) {
       setError(error);
       return;
@@ -817,6 +849,31 @@ export default function ScoreboardPage() {
     return id && /^[0-9a-f-]{36}$/i.test(id);
   }
 
+  // 🤝 → Pairing Stats for this player. pairDate (YYYY-MM-DD) is set for the
+  // "Scores — <date>" table only; the Overall table links without a date.
+  function PairLink({ row, pairDate }) {
+    if (!isUUID(row.id)) return null;
+    const label = `Pairing stats for ${row.name}`;
+    return (
+      <button
+        type="button"
+        className="pair-link-btn"
+        aria-label={label}
+        title={label}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          navigate(
+            `/pairing-stats?players=${encodeURIComponent(row.id)}` +
+              (pairDate ? `&date=${encodeURIComponent(pairDate)}` : ""),
+          );
+        }}
+      >
+        🤝
+      </button>
+    );
+  }
+
   // ── Sort bar ──────────────────────────────────────────────────────────────
   function SortBar({ sk, setSk, sd, setSd }) {
     const btns = [
@@ -864,7 +921,7 @@ export default function ScoreboardPage() {
   }
 
   // ── Desktop table row — includes rank movement column ─────────────────────
-  function SBRow({ row, i }) {
+  function SBRow({ row, i, pairDate }) {
     const pct = Math.min(100, Math.max(0, row.win_pct));
     const canLink = isUUID(row.id);
     const mv = rankMovement(row, i + 1);
@@ -984,12 +1041,15 @@ export default function ScoreboardPage() {
             </span>
           </div>
         </td>
+        <td style={{ padding: "4px 8px", textAlign: "right" }}>
+          <PairLink row={row} pairDate={pairDate} />
+        </td>
       </tr>
     );
   }
 
   // ── Mobile card row ───────────────────────────────────────────────────────
-  function SBCard({ row, i }) {
+  function SBCard({ row, i, pairDate }) {
     const canLink = isUUID(row.id);
     const goProfile = () => {
       if (canLink) navigate(`/players/${row.id}?from=scoreboard`);
@@ -1121,6 +1181,7 @@ export default function ScoreboardPage() {
             )}
           </div>
         </div>
+        <PairLink row={row} pairDate={pairDate} />
         {/* Win % + bar */}
         <div style={{ textAlign: "right", flexShrink: 0 }}>
           <div
@@ -1152,7 +1213,7 @@ export default function ScoreboardPage() {
     );
   }
 
-  function ScoreTable({ rows, sk, setSk, sd, setSd }) {
+  function ScoreTable({ rows, sk, setSk, sd, setSd, pairDate }) {
     return (
       <div className="table-wrap">
         <table className="paired-table">
@@ -1212,11 +1273,14 @@ export default function ScoreboardPage() {
               >
                 Win%{sk === "win_pct" ? (sd === "desc" ? " ↓" : " ↑") : ""}
               </th>
+              <th style={{ width: 44 }}>
+                <span className="sr-only">Pairing stats</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <SBRow key={r.id} row={r} i={i} />
+              <SBRow key={r.id} row={r} i={i} pairDate={pairDate} />
             ))}
           </tbody>
         </table>
@@ -1259,68 +1323,47 @@ export default function ScoreboardPage() {
       {/* ── Filter card ────────────────────────────────────────────────────── */}
       <div className="card">
         <div className="card-body">
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              marginBottom: 10,
-            }}
-          >
-            {/* Period dropdown */}
-            <div>
-              <label className="form-label">Period</label>
-              <select
-                value={periodSel}
-                onChange={(e) => setPeriodSel(e.target.value)}
-              >
-                <option value="all">All time</option>
-                <option value="last5">Last 5 sessions</option>
-                <option value="last10">Last 10 sessions</option>
-                <option value="last20">Last 20 sessions</option>
-                <option value="thisyear">This year ({THIS_YEAR})</option>
-                <option value="lastyear">Last year ({LAST_YEAR})</option>
-                <option value="custom">Custom…</option>
-              </select>
-            </div>
+          <label className="form-label" htmlFor="score-period">
+            Period
+          </label>
+          <div className="score-controls">
+            <select
+              id="score-period"
+              value={periodSel}
+              onChange={(e) => setPeriodSel(e.target.value)}
+            >
+              <option value="all">All time</option>
+              <option value="last5">Last 5 sessions</option>
+              <option value="last10">Last 10 sessions</option>
+              <option value="last20">Last 20 sessions</option>
+              <option value="thisyear">This year ({THIS_YEAR})</option>
+              <option value="lastyear">Last year ({LAST_YEAR})</option>
+              <option value="custom">Custom…</option>
+            </select>
 
-            {/* Apply button */}
             <button
+              type="button"
               className="btn small"
               onClick={applyFilter}
               disabled={loadingTop}
+              aria-label="Apply period"
+              title="Apply period"
             >
-              {loadingTop ? "Loading…" : "Apply"}
+              {loadingTop ? <SpinnerIcon /> : <FilterIcon />}
             </button>
 
-            <div style={{ flex: 1 }} />
+            <button
+              type="button"
+              className={`btn small${filter.type !== "all" ? " is-active" : ""}`}
+              onClick={exportScores}
+              aria-label="Export for GPT analysis"
+              title="Export for GPT analysis"
+            >
+              <ExportSparkleIcon />
+            </button>
 
-            {(() => {
-              const isFiltered = filter.type !== "all";
-              const label = isFiltered
-                ? `📤 Export — ${filterLabel(filter)}`
-                : "📤 Export (GPT)";
-              return (
-                <button
-                  className="btn small"
-                  onClick={exportScores}
-                  style={
-                    isFiltered
-                      ? {
-                          background: "rgba(9,105,218,0.08)",
-                          color: "var(--primary)",
-                          borderColor: "rgba(9,105,218,0.3)",
-                        }
-                      : {}
-                  }
-                >
-                  {label}
-                </button>
-              );
-            })()}
+            <CopyPromptButton />
           </div>
-          <CopyPromptButton />
 
           {/* Custom filter panel — only shown when Custom is selected */}
           {periodSel === "custom" && (
@@ -1540,10 +1583,11 @@ export default function ScoreboardPage() {
               setSk={setSortKey}
               sd={sortDir}
               setSd={setSortDir}
+              pairDate={null}
             />
             <div className="mobile-score-list">
               {sorted1.map((r, i) => (
-                <SBCard key={r.id} row={r} i={i} />
+                <SBCard key={r.id} row={r} i={i} pairDate={null} />
               ))}
             </div>
           </>
@@ -1615,8 +1659,11 @@ export default function ScoreboardPage() {
             <button
               className="btn small"
               onClick={() => {
+                dateSeq.current++; // drop any in-flight date load
                 setDate("");
                 setByDate([]);
+                setLoadedDate("");
+                setLoadingDate(false);
               }}
               aria-label="Clear"
               title="Clear"
@@ -1646,10 +1693,11 @@ export default function ScoreboardPage() {
               setSk={setSortKey2}
               sd={sortDir2}
               setSd={setSortDir2}
+              pairDate={loadedDate || null}
             />
             <div className="mobile-score-list">
               {sorted2.map((r, i) => (
-                <SBCard key={r.id} row={r} i={i} />
+                <SBCard key={r.id} row={r} i={i} pairDate={loadedDate || null} />
               ))}
             </div>
           </>
