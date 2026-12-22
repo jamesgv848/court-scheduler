@@ -511,6 +511,12 @@ export default function ScoreboardPage() {
   const [date, setDate] = useState("");
   const [loadingTop, setLoadingTop] = useState(false);
   const [loadingDate, setLoadingDate] = useState(false);
+  // Request counters: a response is applied only if it is still the latest
+  // request of its kind (same pattern as PairingStats' loadSeq). Without this,
+  // overlapping responses can land out of order and leave the rows, loadedDate
+  // and the Overall table describing an older request than the one on screen.
+  const topSeq = useRef(0);
+  const dateSeq = useRef(0); // shared by loadByDate, loadLatest and Clear
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState("wins");
   const [sortDir, setSortDir] = useState("desc");
@@ -572,6 +578,7 @@ export default function ScoreboardPage() {
   // ── Load top leaderboard ───────────────────────────────────────────────────
   const loadTop = useCallback(
     async (f = filter) => {
+      const seq = ++topSeq.current;
       setLoadingTop(true);
       setError(null);
       try {
@@ -579,6 +586,7 @@ export default function ScoreboardPage() {
         let p_start, p_end;
         if (f.type === "sessions") {
           const range = await resolveSessionRange(f.n);
+          if (seq !== topSeq.current) return; // superseded by a newer load
           p_start = range.start;
           p_end = range.end;
           // store resolved dates back into filter for comparison
@@ -591,6 +599,7 @@ export default function ScoreboardPage() {
 
         // Main fetch
         const { data, error } = await fetchPlayerTotalsForRange(p_start, p_end);
+        if (seq !== topSeq.current) return;
         if (error) throw error;
         setOverall((data || []).map(normalizeRow));
 
@@ -600,6 +609,7 @@ export default function ScoreboardPage() {
             p_start,
             p_end,
           );
+          if (seq !== topSeq.current) return;
           const countMap = {};
           let maxSessions = 0;
           for (const row of scData || []) {
@@ -617,11 +627,13 @@ export default function ScoreboardPage() {
         // Comparison fetch (for rank movement) — all types except "all"
         if (f.type !== "all") {
           const compRange = await resolveComparisonRange(f);
+          if (seq !== topSeq.current) return;
           if (compRange) {
             const { data: cdata } = await fetchPlayerTotalsForRange(
               compRange.p_start,
               compRange.p_end,
             );
+            if (seq !== topSeq.current) return;
             setComparison((cdata || []).map(normalizeRow));
           } else {
             setComparison([]);
@@ -630,11 +642,12 @@ export default function ScoreboardPage() {
           setComparison([]);
         }
       } catch (err) {
+        if (seq !== topSeq.current) return;
         setError(err);
         setOverall([]);
         setComparison([]);
       } finally {
-        setLoadingTop(false);
+        if (seq === topSeq.current) setLoadingTop(false);
       }
     },
     [filter],
@@ -643,24 +656,28 @@ export default function ScoreboardPage() {
   // ── Load by date (bottom table, unchanged) ─────────────────────────────────
   const loadByDate = useCallback(
     async (d = date) => {
+      const seq = ++dateSeq.current;
       if (!d) {
         setByDate([]);
         setLoadedDate("");
+        setLoadingDate(false);
         return;
       }
       setLoadingDate(true);
       setError(null);
       try {
         const { data, error } = await fetchPlayerTotalsForDate(d);
+        if (seq !== dateSeq.current) return; // a newer request superseded this one
         if (error) throw error;
         setByDate((data || []).map(normalizeRow));
         setLoadedDate(d);
       } catch (err) {
+        if (seq !== dateSeq.current) return;
         setError(err);
         setByDate([]);
         setLoadedDate("");
       } finally {
-        setLoadingDate(false);
+        if (seq === dateSeq.current) setLoadingDate(false);
       }
     },
     [date],
@@ -668,7 +685,10 @@ export default function ScoreboardPage() {
 
   // ── Jump to the newest session date ────────────────────────────────────────
   async function loadLatest() {
+    const seq = dateSeq.current; // snapshot, not a bump: don't cancel a load already in flight
     const { data, error } = await fetchSessionDates(1);
+    // If the user picked or cleared a date while this was in flight, theirs wins.
+    if (seq !== dateSeq.current) return;
     if (error) {
       setError(error);
       return;
@@ -1639,9 +1659,11 @@ export default function ScoreboardPage() {
             <button
               className="btn small"
               onClick={() => {
+                dateSeq.current++; // drop any in-flight date load
                 setDate("");
                 setByDate([]);
                 setLoadedDate("");
+                setLoadingDate(false);
               }}
               aria-label="Clear"
               title="Clear"
