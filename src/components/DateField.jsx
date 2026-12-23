@@ -150,7 +150,7 @@ export default function DateField({ value, onChange, label = "Date" }) {
         <div
           className="cal-pop"
           role="dialog"
-          aria-label={`Choose ${label.toLowerCase()}`}
+          aria-label={label === "Date" ? "Choose date" : `Choose ${label.toLowerCase()} date`}
           ref={popRef}
         >
           <div className="cal-head">

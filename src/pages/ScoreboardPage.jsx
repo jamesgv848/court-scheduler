@@ -1462,30 +1462,12 @@ export default function ScoreboardPage() {
                     alignItems: "flex-end",
                   }}
                 >
-                  <div style={{ flex: 1, minWidth: 130 }}>
-                    <label className="form-label">From</label>
-                    <div className="date-input-wrap">
-                      <span className="date-input-icon">📅</span>
-                      <input
-                        className="date-input"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => setCustomFrom(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ flex: 1, minWidth: 130 }}>
-                    <label className="form-label">To</label>
-                    <div className="date-input-wrap">
-                      <span className="date-input-icon">📅</span>
-                      <input
-                        className="date-input"
-                        type="date"
-                        value={customTo}
-                        onChange={(e) => setCustomTo(e.target.value)}
-                      />
-                    </div>
-                  </div>
+                  <DateField
+                    label="From"
+                    value={customFrom}
+                    onChange={setCustomFrom}
+                  />
+                  <DateField label="To" value={customTo} onChange={setCustomTo} />
                 </div>
               )}
             </div>
