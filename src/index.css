@@ -2094,3 +2094,28 @@ textarea:focus {
   line-height: 16px;
   color: var(--muted);
 }
+
+/* Scores → by-date table: while a reload is in flight the previous rows stay on
+   screen (dimmed, not tappable) so the page height and scroll position hold. */
+.by-date-results {
+  position: relative;
+}
+.by-date-results.is-reloading > :not(.by-date-reloading) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.by-date-reloading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
