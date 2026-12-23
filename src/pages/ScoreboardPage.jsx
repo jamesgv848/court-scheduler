@@ -23,6 +23,7 @@ import {
   CheckIcon,
   SpinnerIcon,
 } from "../components/ButtonIcons";
+import DateField from "../components/DateField";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -1638,21 +1639,13 @@ export default function ScoreboardPage() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ flex: 1, minWidth: 120 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap">
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => {
-                    setDate(e.target.value);
-                    if (e.target.value) loadByDate(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
+            <DateField
+              value={date}
+              onChange={(v) => {
+                setDate(v);
+                if (v) loadByDate(v);
+              }}
+            />
             <button
               className="btn small"
               onClick={() => loadByDate(date)}
