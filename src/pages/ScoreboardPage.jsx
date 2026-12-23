@@ -1691,7 +1691,8 @@ export default function ScoreboardPage() {
             Choose a date above.
           </div>
         )}
-        {date && loadingDate && (
+        {/* First load, nothing on screen yet: a simple line */}
+        {date && loadingDate && sorted2.length === 0 && (
           <div style={{ padding: 12, color: "var(--muted)" }}>Loading…</div>
         )}
         {date && !loadingDate && sorted2.length === 0 && (
@@ -1699,8 +1700,19 @@ export default function ScoreboardPage() {
             No scores for this date.
           </div>
         )}
-        {date && !loadingDate && sorted2.length > 0 && (
-          <>
+        {/* Rows on screen: keep them (dimmed, not tappable) while a reload is
+            in flight, so the page keeps its height and the scroll position
+            does not jump. The new rows replace them when they arrive. */}
+        {date && sorted2.length > 0 && (
+          <div
+            className={`by-date-results${loadingDate ? " is-reloading" : ""}`}
+            aria-busy={loadingDate}
+          >
+            {loadingDate && (
+              <div className="by-date-reloading" role="status">
+                Loading…
+              </div>
+            )}
             <ScoreTable
               rows={sorted2}
               sk={sortKey2}
@@ -1714,7 +1726,7 @@ export default function ScoreboardPage() {
                 <SBCard key={r.id} row={r} i={i} pairDate={loadedDate || null} />
               ))}
             </div>
-          </>
+          </div>
         )}
       </div>
 
