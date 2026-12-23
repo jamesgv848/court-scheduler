@@ -16,6 +16,7 @@ import {
 import { supabase } from "../supabaseClient";
 import { SkipEndIcon, BroomIcon, RefreshIcon } from "../components/ButtonIcons";
 import { parsePairingParams } from "../utils/pairingParams";
+import DateField from "../components/DateField";
 
 // ── Colour helpers (unchanged from original) ──────────────────────────────────
 const wc = (p) =>
@@ -644,25 +645,17 @@ export default function PairingStats() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ flex: 1, minWidth: 120 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap">
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => {
-                    setDate(e.target.value);
-                    setSchedSort(DEFAULT_SCHED_SORT);
-                    // If clearing the date, snap back to recorded mode
-                    if (!e.target.value && mode === "scheduled") {
-                      setMode("recorded");
-                    }
-                  }}
-                />
-              </div>
-            </div>
+            <DateField
+              value={date}
+              onChange={(v) => {
+                setDate(v);
+                setSchedSort(DEFAULT_SCHED_SORT);
+                // If clearing the date, snap back to recorded mode
+                if (!v && mode === "scheduled") {
+                  setMode("recorded");
+                }
+              }}
+            />
             <button
               className="btn small"
               onClick={loadLatest}
