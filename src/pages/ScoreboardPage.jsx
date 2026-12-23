@@ -517,6 +517,7 @@ export default function ScoreboardPage() {
   // and the Overall table describing an older request than the one on screen.
   const topSeq = useRef(0);
   const dateSeq = useRef(0); // shared by loadByDate, loadLatest and Clear
+  const dateRef = useRef(""); // latest value of `date`, for effects and event handlers
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState("wins");
   const [sortDir, setSortDir] = useState("desc");
@@ -653,9 +654,13 @@ export default function ScoreboardPage() {
     [filter],
   ); // eslint-disable-line
 
-  // ── Load by date (bottom table, unchanged) ─────────────────────────────────
+  // ── Load by date (bottom table) ────────────────────────────────────────────
+  // Stable identity on purpose: it must not depend on `date`. If it did, every
+  // date change would re-create it, re-run the page-load effect below and
+  // reload the Overall table (collapsing the page and jumping the scroll) and
+  // load the by-date rows a second time. Callers always pass the date.
   const loadByDate = useCallback(
-    async (d = date) => {
+    async (d) => {
       const seq = ++dateSeq.current;
       if (!d) {
         setByDate([]);
@@ -680,7 +685,7 @@ export default function ScoreboardPage() {
         if (seq === dateSeq.current) setLoadingDate(false);
       }
     },
-    [date],
+    [],
   );
 
   // ── Jump to the newest session date ────────────────────────────────────────
@@ -700,16 +705,25 @@ export default function ScoreboardPage() {
     loadByDate(latest);
   }
 
+  // Keeps "the current date" available to the page-load effect and the
+  // scores-changed handler without making them depend on it. Declared before
+  // that effect so it is already up to date whenever the effect runs.
+  useEffect(() => {
+    dateRef.current = date;
+  }, [date]);
+
+  // Runs on mount and when the period filter changes (loadTop's identity
+  // follows `filter`), not when the date changes.
   useEffect(() => {
     loadTop();
-    if (date) loadByDate(date);
+    if (dateRef.current) loadByDate(dateRef.current);
     const onChanged = () => {
       loadTop();
-      if (date) loadByDate(date);
+      if (dateRef.current) loadByDate(dateRef.current);
     };
     window.addEventListener("scores-changed", onChanged);
     return () => window.removeEventListener("scores-changed", onChanged);
-  }, [loadTop, loadByDate]); // eslint-disable-line
+  }, [loadTop, loadByDate]);
 
   // ── Apply filter from dropdown / custom inputs ────────────────────────────
   function applyFilter() {
