@@ -1644,7 +1644,7 @@ textarea:focus {
 }
 .player-avatar {
   width: 34px;
-  height: 34px;
+  height: 35px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--accent-dim);
@@ -2255,5 +2255,29 @@ textarea:focus {
   height: 12px;
   border-radius: 4px;
   border: 2px solid var(--accent);
+}
+
+/* Schedule → Date / Latest / Courts / Rounds row: one line at phone widths.
+   Date and number fields are narrower and the labels a notch smaller to make
+   room for the 'Latest schedule' icon button. (Nothing here sets a font-size on
+   the date input itself.) */
+.schedule-latest-btn {
+  flex: none;
+  width: 40px;
+  height: 35px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.schedule-count-label {
+  font-size: 9px;
+  letter-spacing: 0.4px;
+}
+.schedule-count-input {
+  width: 48px;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: center;
 }
 
