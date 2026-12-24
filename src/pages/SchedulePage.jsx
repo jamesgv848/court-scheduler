@@ -1,5 +1,11 @@
 // src/pages/SchedulePage.jsx
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { supabase } from "../supabaseClient";
 import { generateSchedule } from "../utils/scheduler.simple";
 import {
@@ -9,8 +15,10 @@ import {
   fetchPlayerTotalsOverall,
   saveScheduleToDb,
   fetchMatchesForDate,
+  fetchLatestScheduleDate,
   deleteScheduleForDate,
 } from "../api/supabase-actions";
+import { SkipEndIcon, SpinnerIcon } from "../components/ButtonIcons";
 import MatchCard from "../components/MatchCard";
 import ConfirmModal from "../components/ConfirmModal";
 
@@ -42,6 +50,15 @@ export default function SchedulePage() {
   });
   const [preview, setPreview] = useState([]);
   const [savedMatches, setSavedMatches] = useState([]);
+  // Date that savedMatches belongs to (the load for `date` may still be running)
+  const [savedDate, setSavedDate] = useState("");
+  const [loadingLatest, setLoadingLatest] = useState(false);
+  // True until the Courts/Rounds boxes have been synced to the date just
+  // chosen. Set on first load, date change and Latest; NOT on realtime reloads,
+  // so numbers typed for a new schedule are never overwritten.
+  const syncCounts = useRef(true);
+  const [syncTick, setSyncTick] = useState(0); // re-run the fill on the same date
+  const loadSeq = useRef(0);
   const [pairingMap, setPairingMap] = useState(new Map());
   const [opponentMap, setOpponentMap] = useState(new Map());
   const [ratingsMap, setRatingsMap] = useState(new Map());
@@ -98,15 +115,18 @@ export default function SchedulePage() {
   }, []);
 
   const loadSavedMatches = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       setLoadingMatches(true);
       const { data, error } = await fetchMatchesForDate(date);
       if (error) throw error;
+      if (seq !== loadSeq.current) return; // a newer load superseded this one
       setSavedMatches(data || []);
+      setSavedDate(date);
     } catch (err) {
       console.error("loadSavedMatches", err);
     } finally {
-      setLoadingMatches(false);
+      if (seq === loadSeq.current) setLoadingMatches(false);
     }
   }, [date]);
 
@@ -142,6 +162,30 @@ export default function SchedulePage() {
       } catch (e) {}
     };
   }, [date, loadSavedMatches]);
+
+  function chooseDate(d) {
+    syncCounts.current = true; // fill Courts/Rounds once this date has loaded
+    setSyncTick((t) => t + 1);
+    setDate(d);
+  }
+
+  async function loadLatest() {
+    setLoadingLatest(true);
+    try {
+      const { data, error } = await fetchLatestScheduleDate();
+      if (error) throw error;
+      if (!data) {
+        alert("No saved schedules yet.");
+        return;
+      }
+      chooseDate(data);
+    } catch (err) {
+      console.error("loadLatest", err);
+      alert("Could not find the latest schedule: " + err.message);
+    } finally {
+      setLoadingLatest(false);
+    }
+  }
 
   function toggleAvailable(id) {
     setAvailable((prev) =>
@@ -310,6 +354,28 @@ export default function SchedulePage() {
   const progressPct =
     totalGames > 0 ? Math.round((doneGames / totalGames) * 100) : 0;
 
+  // Fill Courts / Rounds from the loaded schedule (or the defaults when the
+  // date has none). Runs once per date choice, after that date has loaded.
+  useEffect(() => {
+    if (!syncCounts.current || savedDate !== date || loadingMatches) return;
+    syncCounts.current = false;
+    if (savedMatches.length > 0) {
+      setCourtsInput(String(numCourts));
+      setMatchesPerCourtInput(String(totalRounds));
+    } else {
+      setCourtsInput("1");
+      setMatchesPerCourtInput("5");
+    }
+  }, [
+    syncTick,
+    savedMatches,
+    savedDate,
+    date,
+    loadingMatches,
+    numCourts,
+    totalRounds,
+  ]);
+
   const fmtDate = (d) => {
     if (!d) return "—";
     return new Date(d + "T00:00:00").toLocaleDateString("en-GB", {
@@ -330,47 +396,56 @@ export default function SchedulePage() {
           </span>
         </div>
         <div className="card-body">
-          {/* Date + counts row */}
+          {/* Date + latest + counts row */}
           <div
             style={{
               display: "flex",
               gap: 8,
-              flexWrap: "wrap",
+              flexWrap: "nowrap",
+              alignItems: "flex-end",
               marginBottom: 12,
             }}
           >
-            <div style={{ flex: 1, minWidth: 130 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <label className="form-label">Date</label>
-              <div className="date-input-wrap">
+              <div className="date-input-wrap" style={{ minWidth: 0 }}>
                 <span className="date-input-icon">📅</span>
                 <input
                   className="date-input"
                   type="date"
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => chooseDate(e.target.value)}
                 />
               </div>
             </div>
+            <button
+              type="button"
+              className="btn small schedule-latest-btn"
+              onClick={loadLatest}
+              disabled={loadingLatest}
+              aria-label="Latest schedule"
+              title="Latest schedule"
+            >
+              {loadingLatest ? <SpinnerIcon /> : <SkipEndIcon />}
+            </button>
             <div>
-              <label className="form-label">Courts</label>
+              <label className="form-label schedule-count-label">Courts</label>
               <input
-                className="number-input"
+                className="number-input schedule-count-input"
                 type="text"
                 inputMode="numeric"
                 value={courtsInput}
                 onChange={(e) => setCourtsInput(e.target.value)}
-                style={{ width: 56 }}
               />
             </div>
             <div>
-              <label className="form-label">Rounds</label>
+              <label className="form-label schedule-count-label">Rounds</label>
               <input
-                className="number-input"
+                className="number-input schedule-count-input"
                 type="text"
                 inputMode="numeric"
                 value={matchesPerCourtInput}
                 onChange={(e) => setMatchesPerCourtInput(e.target.value)}
-                style={{ width: 56 }}
               />
             </div>
           </div>
