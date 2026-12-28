@@ -1099,6 +1099,37 @@ textarea:focus {
   border-radius: 20px;
 }
 
+/* ── Players / Generate toggle in the Schedule controls ── */
+.plan-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.plan-toggle-chev {
+  color: var(--muted);
+  font-size: 12px;
+}
+.plan-panel {
+  margin-top: 10px;
+}
+/* The sticky app header would otherwise cover the live round after a scroll */
+.round-block[data-live-round] {
+  scroll-margin-top: calc(var(--header-h) + 16px);
+}
+
 /* ── Round header (number only) and folded rounds ─── */
 .rb-head {
   display: flex;

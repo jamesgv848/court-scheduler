@@ -60,6 +60,14 @@ export default function SchedulePage() {
   const syncCounts = useRef(true);
   const [syncTick, setSyncTick] = useState(0); // re-run the fill on the same date
   const loadSeq = useRef(0);
+  // Players + Generate panel: null = automatic (open when the date has no
+  // schedule yet or a preview is waiting to be saved), true/false = the user's
+  // choice for the current date.
+  const [planOverride, setPlanOverride] = useState(null);
+  // True until the live round has been scrolled into view for the date just
+  // chosen (first load, date change, Latest). Not set by realtime reloads.
+  const scrollToLive = useRef(true);
+  const roundsRef = useRef(null);
   const [pairingMap, setPairingMap] = useState(new Map());
   const [opponentMap, setOpponentMap] = useState(new Map());
   const [ratingsMap, setRatingsMap] = useState(new Map());
@@ -166,6 +174,8 @@ export default function SchedulePage() {
 
   function chooseDate(d) {
     syncCounts.current = true; // fill Courts/Rounds once this date has loaded
+    scrollToLive.current = true; // and bring the live round into view
+    setPlanOverride(null);
     setSyncTick((t) => t + 1);
     setDate(d);
   }
@@ -354,6 +364,24 @@ export default function SchedulePage() {
   )?.[0];
   const progressPct =
     totalGames > 0 ? Math.round((doneGames / totalGames) * 100) : 0;
+  // Open by itself when there is nothing saved for the date yet (or a preview
+  // is waiting to be saved); folded away while the date's schedule is loading
+  // or exists. A tap on the toggle overrides this for the current date.
+  const planOpen =
+    planOverride ??
+    (preview.length > 0 ||
+      (savedDate === date && !loadingMatches && savedMatches.length === 0));
+
+  // Bring the live round into view once per date choice, after that date has
+  // loaded. Only when something sits above it (finished rounds); a day that
+  // has not started stays at the top with the controls in view.
+  useEffect(() => {
+    if (!scrollToLive.current || savedDate !== date || loadingMatches) return;
+    scrollToLive.current = false;
+    const live = roundsRef.current?.querySelector("[data-live-round]");
+    if (!live || roundsRef.current.firstElementChild === live) return;
+    live.scrollIntoView({ block: "start" });
+  }, [savedDate, date, loadingMatches, syncTick, savedMatches]);
 
   // Fill Courts / Rounds from the loaded schedule (or the defaults when the
   // date has none). Runs once per date choice, after that date has loaded.
@@ -390,12 +418,6 @@ export default function SchedulePage() {
     <div className="container">
       {/* ── Controls card ── */}
       <div className="card" style={{ marginTop: 12 }}>
-        <div className="card-header">
-          <span className="card-title">📅 Schedule</span>
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>
-            {fmtDate(date)}
-          </span>
-        </div>
         <div className="card-body">
           {/* Date + latest + counts row */}
           <div
@@ -473,91 +495,122 @@ export default function SchedulePage() {
             </div>
           )}
 
-          {/* Player chips */}
-          <div style={{ marginBottom: 10 }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                marginBottom: 7,
-              }}
-            >
-              <label className="form-label" style={{ margin: 0 }}>
-                Players
-              </label>
-              <button
-                className="btn small"
-                onClick={() => setAvailable(players.map((p) => p.id))}
-              >
-                All
-              </button>
-              <button className="btn small" onClick={() => setAvailable([])}>
-                None
-              </button>
-              {available.length > 0 && (
-                <span className="badge blue">{available.length} selected</span>
-              )}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {players.map((p) => {
-                const on = available.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    onClick={() => toggleAvailable(p.id)}
-                    style={{
-                      padding: "5px 10px",
-                      borderRadius: 20,
-                      border: "1px solid",
-                      fontSize: 12,
-                      fontWeight: 500,
-                      cursor: "pointer",
-                      background: on ? "var(--primary-dim)" : "var(--surface)",
-                      color: on ? "var(--primary)" : "var(--muted)",
-                      borderColor: on
-                        ? "var(--primary-border)"
-                        : "var(--border)",
-                    }}
-                  >
-                    {p.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Players + Generate: folded away once the date has a schedule */}
+          <button
+            type="button"
+            className="plan-toggle"
+            onClick={() => setPlanOverride(!planOpen)}
+            aria-expanded={planOpen}
+            aria-controls="schedule-plan"
+          >
+            <span className="plan-toggle-label">
+              👥 Players
+              {available.length > 0 ? ` · ${available.length}` : ""} · Generate
+            </span>
+            <span className="plan-toggle-chev" aria-hidden="true">
+              {planOpen ? "▴" : "▾"}
+            </span>
+          </button>
 
-          {/* Action buttons */}
-          <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-            <button className="btn generate" onClick={handleGenerateConfirm}>
-              ⚡ Generate
-            </button>
-            {preview.length > 0 && (
-              <button
-                className="btn primary"
-                onClick={handleSaveConfirm}
-                disabled={loadingSave}
-              >
-                {loadingSave ? "Saving…" : "💾 Save"}
-              </button>
-            )}
-            {savedMatches.length > 0 && (
-              <button
-                className="btn danger"
-                onClick={handleClearConfirm}
-                disabled={clearing}
-              >
-                {clearing ? "Clearing…" : "🗑 Clear"}
-              </button>
-            )}
-            <button
-              className="btn"
-              onClick={loadSavedMatches}
-              disabled={loadingMatches}
-            >
-              {loadingMatches ? "…" : "↺"}
-            </button>
-          </div>
+          {planOpen && (
+            <div id="schedule-plan" className="plan-panel">
+              {/* Player chips */}
+              <div style={{ marginBottom: 10 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    marginBottom: 7,
+                  }}
+                >
+                  <label className="form-label" style={{ margin: 0 }}>
+                    Players
+                  </label>
+                  <button
+                    className="btn small"
+                    onClick={() => setAvailable(players.map((p) => p.id))}
+                  >
+                    All
+                  </button>
+                  <button
+                    className="btn small"
+                    onClick={() => setAvailable([])}
+                  >
+                    None
+                  </button>
+                  {available.length > 0 && (
+                    <span className="badge blue">
+                      {available.length} selected
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {players.map((p) => {
+                    const on = available.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => toggleAvailable(p.id)}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 20,
+                          border: "1px solid",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          cursor: "pointer",
+                          background: on
+                            ? "var(--primary-dim)"
+                            : "var(--surface)",
+                          color: on ? "var(--primary)" : "var(--muted)",
+                          borderColor: on
+                            ? "var(--primary-border)"
+                            : "var(--border)",
+                        }}
+                      >
+                        {p.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Action buttons */}
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                <button
+                  className="btn generate"
+                  onClick={handleGenerateConfirm}
+                >
+                  ⚡ Generate
+                </button>
+                {preview.length > 0 && (
+                  <button
+                    className="btn primary"
+                    onClick={handleSaveConfirm}
+                    disabled={loadingSave}
+                  >
+                    {loadingSave ? "Saving…" : "💾 Save"}
+                  </button>
+                )}
+                {savedMatches.length > 0 && (
+                  <button
+                    className="btn danger"
+                    onClick={handleClearConfirm}
+                    disabled={clearing}
+                  >
+                    {clearing ? "Clearing…" : "🗑 Clear"}
+                  </button>
+                )}
+                <button
+                  className="btn"
+                  onClick={loadSavedMatches}
+                  disabled={loadingMatches}
+                >
+                  {loadingMatches ? "…" : "↺"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -621,16 +674,18 @@ export default function SchedulePage() {
               {totalGames} games · {totalRounds} rounds
             </span>
           </div>
-          {roundEntries.map(([roundNum, roundMatches]) => (
-            <RoundBlock
-              key={`${savedDate}-${roundNum}`}
-              roundNum={roundNum}
-              roundMatches={roundMatches}
-              currentRound={currentRound}
-              playersMap={playersMap}
-              onChange={loadSavedMatches}
-            />
-          ))}
+          <div ref={roundsRef}>
+            {roundEntries.map(([roundNum, roundMatches]) => (
+              <RoundBlock
+                key={`${savedDate}-${roundNum}`}
+                roundNum={roundNum}
+                roundMatches={roundMatches}
+                currentRound={currentRound}
+                playersMap={playersMap}
+                onChange={loadSavedMatches}
+              />
+            ))}
+          </div>
         </>
       )}
 
@@ -760,6 +815,7 @@ function RoundBlock({
   return (
     <div
       className={`round-block${isCurrent ? " round-current" : ""}${allDone ? " round-done" : ""}`}
+      data-live-round={isCurrent ? "" : undefined}
     >
       {allDone ? (
         <button
