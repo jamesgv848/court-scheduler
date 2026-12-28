@@ -159,6 +159,7 @@ export default function FixedPairsSchedulePage() {
       }));
       const { error } = await saveScheduleToDb(schedule, date);
       if (error) throw error;
+      window.dispatchEvent(new Event("scores-changed"));
       setMsg(`Saved ${schedule.length} matches for ${date}.`);
       setPreview([]);
     } catch (err) {

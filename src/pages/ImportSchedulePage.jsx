@@ -449,6 +449,7 @@ export default function ImportSchedulePage() {
       });
       if (clearFirst) await deleteScheduleForDate(date);
       await saveScheduleToDb(schedule, date);
+      window.dispatchEvent(new Event("scores-changed"));
       setMessage(
         clearFirst
           ? `✅ Cleared and imported ${schedule.length} matches for ${date}.`

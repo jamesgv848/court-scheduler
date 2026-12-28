@@ -2495,6 +2495,21 @@ textarea:focus {
   border-radius: 50%;
   background: #1a7f37;
 }
+.cal-day.has-schedule::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+.cal-day.is-selected.has-schedule::after {
+  border-color: #fff;
+}
 .cal-day.is-today {
   border-color: var(--accent);
 }
@@ -2532,6 +2547,11 @@ textarea:focus {
   height: 8px;
   border-radius: 50%;
   background: #1a7f37;
+}
+.cal-dot.hollow {
+  box-sizing: border-box;
+  background: transparent;
+  border: 1.5px solid var(--muted);
 }
 .cal-ring {
   width: 12px;
