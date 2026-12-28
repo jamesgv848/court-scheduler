@@ -12,11 +12,14 @@ import {
   fetchPairingStatsRecorded,
   fetchPairingStatsScheduled,
   fetchPlayers,
+  fetchMatchesForDate,
 } from "../api/supabase-actions";
 import { supabase } from "../supabaseClient";
 import { SkipEndIcon, BroomIcon, RefreshIcon } from "../components/ButtonIcons";
 import { parsePairingParams } from "../utils/pairingParams";
 import DateField from "../components/DateField";
+import PairGameScores from "../components/PairGameScores";
+import { buildPairGames } from "../utils/pairGames";
 
 // ── Colour helpers (unchanged from original) ──────────────────────────────────
 const wc = (p) =>
@@ -283,6 +286,30 @@ export default function PairingStats() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Game scores per pair, for the chosen date (Recorded view only). Failure or
+  // no date: null, and the cards keep the win-rate bar.
+  const [dayGames, setDayGames] = useState(null);
+  useEffect(() => {
+    if (!date || mode !== "recorded") {
+      setDayGames(null);
+      return undefined;
+    }
+    let stale = false;
+    setDayGames(null);
+    fetchMatchesForDate(date)
+      .then(({ data, error }) => {
+        if (stale) return;
+        setDayGames(error ? null : buildPairGames(data || []));
+      })
+      .catch(() => {
+        if (!stale) setDayGames(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [date, mode]);
+  const gamesFor = (r) => dayGames?.get(pairKey(r.player_a, r.player_b)) || null;
 
   // Apply-once: drop the deep-link params from the URL (replace, no new history entry)
   useEffect(() => {
@@ -1129,6 +1156,7 @@ export default function PairingStats() {
                       </th>
                     </>
                   )}
+                  {dayGames && <th>Games</th>}
                   <th
                     style={{
                       cursor: isScheduled ? "default" : "pointer",
@@ -1167,6 +1195,11 @@ export default function PairingStats() {
                           {r.losses}
                         </td>
                       </>
+                    )}
+                    {dayGames && (
+                      <td>
+                        {gamesFor(r) && <PairGameScores games={gamesFor(r)} />}
+                      </td>
                     )}
                     <td style={{ textAlign: "center" }}>
                       {isScheduled ? (
@@ -1311,24 +1344,28 @@ export default function PairingStats() {
                         </div>
                       </div>
                     ))}
-                    <div style={{ flex: 1 }}>
-                      <div
-                        style={{
-                          height: 4,
-                          background: "var(--surface3)",
-                          borderRadius: 2,
-                          overflow: "hidden",
-                        }}
-                      >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {gamesFor(r) ? (
+                        <PairGameScores games={gamesFor(r)} />
+                      ) : (
                         <div
                           style={{
-                            height: "100%",
-                            width: `${r.winPct}%`,
-                            background: wc(r.winPct),
+                            height: 4,
+                            background: "var(--surface3)",
                             borderRadius: 2,
+                            overflow: "hidden",
                           }}
-                        />
-                      </div>
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${r.winPct}%`,
+                              background: wc(r.winPct),
+                              borderRadius: 2,
+                            }}
+                          />
+                        </div>
+                      )}
                     </div>
                   </>
                 ) : (
@@ -1412,6 +1449,15 @@ export default function PairingStats() {
               </div>
             </div>
           ))}
+
+        {/* Hint for the game-score chips, at the bottom of the list */}
+        {dayGames && !isScheduled && !loading && sorted.length > 0 && (
+          <div className="pg-legend">
+            <span>Game scores, each pair's own points first:</span>
+            <span className="pg-chip is-win">won</span>
+            <span className="pg-chip is-loss">lost</span>
+          </div>
+        )}
       </div>
       <div style={{ height: 16 }} />
     </div>

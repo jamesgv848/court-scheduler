@@ -2281,3 +2281,52 @@ textarea:focus {
   text-align: center;
 }
 
+/* Pairing → per-pair game scores for the chosen date. Blue solid = won,
+   red outlined = lost (fill + hue differ, so it also reads for red/green
+   colour blindness). */
+.pg-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.pg-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pg-chip.is-win {
+  background: #0b5cad;
+  border-color: #0b5cad;
+  color: #fff;
+}
+.pg-chip.is-loss {
+  background: #fff;
+  border-color: #c62828;
+  color: #b71c1c;
+}
+.pg-more {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.pg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.pg-legend .pg-chip {
+  padding: 0 6px;
+}
