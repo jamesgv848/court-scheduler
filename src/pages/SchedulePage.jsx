@@ -20,6 +20,7 @@ import {
 } from "../api/supabase-actions";
 import { SkipEndIcon, SpinnerIcon } from "../components/ButtonIcons";
 import MatchCard from "../components/MatchCard";
+import { parseScore } from "../utils/pairGames";
 import ConfirmModal from "../components/ConfirmModal";
 
 const STORAGE_KEY = "cs_selected_date";
@@ -622,7 +623,7 @@ export default function SchedulePage() {
           </div>
           {roundEntries.map(([roundNum, roundMatches]) => (
             <RoundBlock
-              key={roundNum}
+              key={`${savedDate}-${roundNum}`}
               roundNum={roundNum}
               roundMatches={roundMatches}
               currentRound={currentRound}
@@ -695,6 +696,8 @@ export default function SchedulePage() {
 }
 
 // ── Round block (saved matches) ────────────────────────────────────────────
+// A round with every game recorded folds into one short row (tap to open it
+// and edit, undo or rate); the live round and upcoming rounds stay open.
 function RoundBlock({
   roundNum,
   roundMatches,
@@ -702,70 +705,132 @@ function RoundBlock({
   playersMap,
   onChange,
 }) {
-  const allDone = roundMatches.every((m) => m.winner?.length > 0);
-  const isCurrent = String(roundNum) === String(currentRound);
+  const [open, setOpen] = useState(false);
+  const total = roundMatches.length;
   const partDone = roundMatches.filter((m) => m.winner?.length > 0).length;
+  const allDone = partDone === total;
+  const isCurrent = String(roundNum) === String(currentRound);
+  const games = [...roundMatches].sort((a, b) => a.court - b.court);
+  const resting = (roundMatches[0]?.resting_player_ids || [])
+    .map((id) => playersMap[id])
+    .filter(Boolean);
+
+  if (allDone && !open) {
+    return (
+      <button
+        type="button"
+        className="round-folded"
+        onClick={() => setOpen(true)}
+        aria-expanded="false"
+        aria-label={`Round ${roundNum}, all games recorded. Show games`}
+      >
+        <span className="rb-num done">{roundNum}</span>
+        <span className="rf-rows">
+          {games.map((m) => (
+            <FoldedGame key={m.id} match={m} playersMap={playersMap} />
+          ))}
+        </span>
+        <span className="rf-chev" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+    );
+  }
+
+  const headInner = (
+    <>
+      <span className={`rb-num${allDone ? " done" : isCurrent ? " now" : ""}`}>
+        {roundNum}
+      </span>
+      {isCurrent && <span className="round-badge-now">NOW</span>}
+      <span className="rb-rest">
+        {resting.length > 0 ? `Rest: ${resting.join(", ")}` : ""}
+      </span>
+      <span className="rb-count">
+        {partDone}/{total}
+      </span>
+      {allDone && (
+        <span className="rf-chev" aria-hidden="true">
+          ▴
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div
       className={`round-block${isCurrent ? " round-current" : ""}${allDone ? " round-done" : ""}`}
     >
-      {/* Header */}
-      <div className="round-header">
-        <div className="round-header-left">
-          <div className="round-number-circle">{roundNum}</div>
-          <div>
-            <div className="round-title-row">
-              <span className="round-title">Round {roundNum}</span>
-              {isCurrent && (
-                <span className="round-badge-now">● NOW PLAYING</span>
-              )}
-              {allDone && !isCurrent && (
-                <span className="round-badge-done">✓ DONE</span>
-              )}
-            </div>
-            <div className="round-subtitle">
-              {roundMatches.length} game{roundMatches.length !== 1 ? "s" : ""} ·{" "}
-              {partDone}/{roundMatches.length} recorded
-            </div>
-          </div>
+      {allDone ? (
+        <button
+          type="button"
+          className="rb-head rb-head-btn"
+          onClick={() => setOpen(false)}
+          aria-expanded="true"
+          aria-label={`Round ${roundNum}, ${partDone} of ${total} recorded. Hide games`}
+        >
+          {headInner}
+        </button>
+      ) : (
+        <div
+          className="rb-head"
+          role="group"
+          aria-label={`Round ${roundNum}, ${partDone} of ${total} recorded`}
+        >
+          {headInner}
         </div>
-        <span className="round-icon">
-          {allDone ? "✅" : isCurrent ? "🏸" : "⏳"}
-        </span>
-      </div>
+      )}
 
-      {/* Games row — side by side */}
       <div className="round-games-row">
-        {[...roundMatches]
-          .sort((a, b) => a.court - b.court)
-          .map((m) => (
-            <div key={m.id} className="round-game-slot">
-              <MatchCard
-                match={m}
-                playersMap={playersMap}
-                onChange={onChange}
-              />
-            </div>
-          ))}
-      </div>
-
-      {/* Resting strip — placeholder until DB field added */}
-      <div className="round-resting-strip">
-        <span className="round-resting-label">☕ Resting</span>
-        {(() => {
-          const resting = roundMatches[0]?.resting_player_ids || [];
-          if (!resting || resting.length === 0) {
-            return <span className="round-resting-value">—</span>;
-          }
-          return (
-            <span className="round-resting-value">
-              {resting.map((id) => playersMap[id]).join(", ")}
-            </span>
-          );
-        })()}
+        {games.map((m) => (
+          <div key={m.id} className="round-game-slot">
+            <MatchCard match={m} playersMap={playersMap} onChange={onChange} />
+          </div>
+        ))}
       </div>
     </div>
+  );
+}
+
+// One finished game inside a folded round: team A | score | team B.
+// The score chip is positional (left number = left team) so it never has to
+// be read as "winner first".
+function FoldedGame({ match, playersMap }) {
+  const pids = match.player_ids || match.players || [];
+  const a = pids.slice(0, 2);
+  const b = pids.slice(2, 4);
+  const winners = Array.isArray(match.winner)
+    ? match.winner
+    : match.winner
+      ? [match.winner]
+      : [];
+  const aWins = a.some((id) => winners.includes(id));
+  const bWins = b.some((id) => winners.includes(id));
+  const sc = parseScore(match.score_text);
+  const ptsA = sc ? (aWins ? sc.w : sc.l) : null;
+  const ptsB = sc ? (bWins ? sc.w : sc.l) : null;
+  const nm = (id) => playersMap[id] || "";
+  return (
+    <span className="rf-game">
+      <span className={`rf-team${aWins ? " win" : ""}`}>
+        <span>{nm(a[0])}</span>
+        <span>{nm(a[1])}</span>
+      </span>
+      {sc ? (
+        <span className="score-chip" aria-label={`${ptsA} to ${ptsB}`}>
+          <b className={aWins ? "w" : ""}>{ptsA}</b>
+          <b className={bWins ? "w" : ""}>{ptsB}</b>
+        </span>
+      ) : (
+        <span className="score-chip none" title={match.score_text || undefined}>
+          {match.score_text || "–"}
+        </span>
+      )}
+      <span className={`rf-team right${bWins ? " win" : ""}`}>
+        <span>{nm(b[0])}</span>
+        <span>{nm(b[1])}</span>
+      </span>
+    </span>
   );
 }
 

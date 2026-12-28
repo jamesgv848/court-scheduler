@@ -525,16 +525,45 @@ textarea:focus {
 .match-top-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 7px 10px;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 6px 3px 8px;
   background: var(--surface2);
   border-bottom: 1px solid var(--border);
 }
+.match-top-row .footer-actions {
+  margin-left: auto;
+}
 .match-game-label {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   color: var(--muted2);
-  letter-spacing: 0.3px;
+}
+/* Court chip: monospace, one tone per court (amber / purple / teal) */
+.court-chip {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+.court-chip.court-0 {
+  background: var(--yellow-dim);
+  color: var(--yellow);
+  border-color: var(--yellow-border);
+}
+.court-chip.court-1 {
+  background: #efe7fb;
+  color: #5a32a3;
+  border-color: #cdb8f0;
+}
+.court-chip.court-2 {
+  background: #dff3f6;
+  color: #0b5c6b;
+  border-color: #9fd3dc;
 }
 
 /* Teams column */
@@ -542,13 +571,13 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 8px 10px;
+  padding: 5px;
 }
 .vs-divider {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 0;
+  justify-content: center;
+  padding: 1px 0;
 }
 .vs-line {
   flex: 1;
@@ -567,12 +596,17 @@ textarea:focus {
 .team-block {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   width: 100%;
-  padding: 9px 10px;
+  min-height: 42px;
+  padding: 3px 7px 3px 8px;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid #cdd5e0;
+  border-left: 3px solid #8aa0bd;
+  background: linear-gradient(180deg, #fff 0%, #eef3f9 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.06);
   cursor: pointer;
   text-align: left;
   font-family: inherit;
@@ -585,14 +619,32 @@ textarea:focus {
 }
 .team-block:hover {
   border-color: var(--primary-border);
-  background: var(--primary-dim);
+  border-left-color: var(--primary);
+  background: linear-gradient(180deg, #f4f9ff 0%, #e2eefb 100%);
 }
-.team-block.team-winner {
-  background: var(--success-dim);
-  border-color: var(--success-border);
+.team-block.team-winner,
+.team-block.team-winner:hover {
+  background: linear-gradient(180deg, #eaf7ef 0%, #cdebd8 100%);
+  border-color: #86c79b;
+  border-left-color: var(--success);
 }
-.team-block.team-lost {
-  opacity: 0.5;
+.team-block.team-lost,
+.team-block.team-lost:hover {
+  background: linear-gradient(180deg, #f8f9fb 0%, #f1f3f6 100%);
+  border-color: var(--border);
+  border-left-color: var(--border2);
+  box-shadow: none;
+}
+.team-points {
+  min-width: 20px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.team-winner .team-points {
+  color: var(--success);
 }
 
 .tap-hint {
@@ -635,12 +687,12 @@ textarea:focus {
 .team-names {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
   flex: 1;
 }
 .team-name-main {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   color: var(--text);
   overflow: hidden;
@@ -649,8 +701,8 @@ textarea:focus {
 }
 .team-name-sub {
   font-weight: 500;
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12.5px;
+  color: #44505e;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -660,12 +712,36 @@ textarea:focus {
 }
 .team-block.team-winner .team-name-sub {
   color: var(--success);
-  opacity: 0.75;
+}
+.team-block.team-lost .team-name-main,
+.team-block.team-lost .team-name-sub {
+  color: var(--muted);
 }
 
 .trophy {
-  font-size: 16px;
+  font-size: 14px;
   flex-shrink: 0;
+}
+.match-rating-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 6px;
+}
+.rating-clear {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted2);
+  line-height: 1;
+}
+.footer-icon-btn.sm {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 
 /* ── Match footer — compact single-row, never wraps ── */
@@ -971,8 +1047,8 @@ textarea:focus {
 
 .round-games-row {
   display: grid;
-  gap: 12px;
-  padding: 10px;
+  gap: 6px;
+  padding: 6px;
   background: var(--bg);
 }
 
@@ -986,6 +1062,7 @@ textarea:focus {
 }
 
 .round-game-slot {
+  display: flex;
   width: 100%;
   min-width: 0;
 }
@@ -1020,6 +1097,173 @@ textarea:focus {
   border: 1px solid var(--primary-border);
   padding: 2px 8px;
   border-radius: 20px;
+}
+
+/* ── Round header (number only) and folded rounds ─── */
+.rb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+}
+.round-current .rb-head {
+  background: linear-gradient(
+    90deg,
+    rgba(196, 77, 0, 0.1),
+    rgba(196, 77, 0, 0.04)
+  );
+  border-bottom-color: rgba(196, 77, 0, 0.18);
+}
+.round-done .rb-head {
+  background: rgba(26, 127, 55, 0.05);
+  border-bottom-color: rgba(26, 127, 55, 0.15);
+}
+.rb-head-btn {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid rgba(26, 127, 55, 0.15);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rb-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--surface3);
+  color: var(--muted);
+  border: 2px solid var(--border);
+}
+.rb-num.now {
+  background: var(--accent);
+  color: #fff;
+  border-color: rgba(196, 77, 0, 0.3);
+  box-shadow: 0 0 0 3px rgba(196, 77, 0, 0.15);
+}
+.rb-num.done {
+  background: var(--success-dim);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+.rb-rest {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rb-count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rb-rest:not(:empty) + .rb-count {
+  margin-left: 0;
+}
+.round-folded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--success-border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.rf-chev {
+  color: var(--muted2);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.rf-rows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rf-game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.rf-game + .rf-game {
+  border-top: 1px solid var(--surface3);
+}
+.rf-team {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--muted);
+}
+.rf-team.right {
+  text-align: right;
+}
+.rf-team > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rf-team.win {
+  color: var(--success);
+  font-weight: 700;
+}
+/* Scoreboard chip: left number = left team, winning half tinted */
+.score-chip {
+  display: inline-flex;
+  border: 1px solid var(--border2);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface2);
+  box-shadow: inset 0 1px 0 #fff;
+  font-variant-numeric: tabular-nums;
+}
+.score-chip b {
+  min-width: 26px;
+  padding: 2px 5px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.score-chip b + b {
+  border-left: 1px solid var(--border);
+}
+.score-chip b.w {
+  background: linear-gradient(180deg, #eaf7ef, #cdebd8);
+  color: var(--success);
+  font-weight: 800;
+}
+.score-chip.none {
+  display: inline-block;
+  max-width: 96px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── Modal (ConfirmModal bottom sheet) ───────────── */

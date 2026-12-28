@@ -9,7 +9,7 @@ export function pairKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-function parseScore(text) {
+export function parseScore(text) {
   const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(text || "");
   return m ? { w: +m[1], l: +m[2] } : null;
 }
