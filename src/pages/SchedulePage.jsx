@@ -786,7 +786,7 @@ function RoundBlock({
           ))}
         </span>
         <span className="rf-chev" aria-hidden="true">
-          ▾
+          <ChevronIcon />
         </span>
       </button>
     );
@@ -805,8 +805,8 @@ function RoundBlock({
         {partDone}/{total}
       </span>
       {allDone && (
-        <span className="rf-chev" aria-hidden="true">
-          ▴
+        <span className="rf-chev up" aria-hidden="true">
+          <ChevronIcon />
         </span>
       )}
     </>
@@ -845,6 +845,21 @@ function RoundBlock({
         ))}
       </div>
     </div>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" focusable="false">
+      <path
+        d="M3.5 6l4.5 4.5L12.5 6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
