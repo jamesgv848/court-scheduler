@@ -62,6 +62,8 @@ export default function SchedulePage() {
   const syncCounts = useRef(true);
   const [syncTick, setSyncTick] = useState(0); // re-run the fill on the same date
   const loadSeq = useRef(0);
+  const lastSig = useRef(""); // last saved-matches payload shown (for quiet refresh)
+  const savedDateRef = useRef(null);
   // Players + Generate panel: null = automatic (open when the date has no
   // schedule yet or a preview is waiting to be saved), true/false = the user's
   // choice for the current date.
@@ -126,21 +128,41 @@ export default function SchedulePage() {
     }
   }, []);
 
-  const loadSavedMatches = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    try {
-      setLoadingMatches(true);
-      const { data, error } = await fetchMatchesForDate(date);
-      if (error) throw error;
-      if (seq !== loadSeq.current) return; // a newer load superseded this one
-      setSavedMatches(data || []);
-      setSavedDate(date);
-    } catch (err) {
-      console.error("loadSavedMatches", err);
-    } finally {
-      if (seq === loadSeq.current) setLoadingMatches(false);
-    }
-  }, [date]);
+  // silent = background refresh (realtime, catch-up, polling): no spinner, and
+  // no state change when nothing differs, so the page does not flicker.
+  const fetchMatches = useCallback(
+    async (silent) => {
+      const seq = ++loadSeq.current;
+      try {
+        if (!silent) setLoadingMatches(true);
+        const { data, error } = await fetchMatchesForDate(date);
+        if (error) throw error;
+        if (seq !== loadSeq.current) return; // a newer load superseded this one
+        const rows = data || [];
+        const sig = JSON.stringify(rows);
+        if (
+          !silent ||
+          sig !== lastSig.current ||
+          savedDateRef.current !== date
+        ) {
+          lastSig.current = sig;
+          savedDateRef.current = date;
+          setSavedMatches(rows);
+          setSavedDate(date);
+        }
+      } catch (err) {
+        console.error("loadSavedMatches", err);
+      } finally {
+        if (seq === loadSeq.current) setLoadingMatches(false);
+      }
+    },
+    [date],
+  );
+  const loadSavedMatches = useCallback(
+    () => fetchMatches(false),
+    [fetchMatches],
+  );
+  const refreshQuiet = useCallback(() => fetchMatches(true), [fetchMatches]);
 
   useEffect(() => {
     loadPlayers();
@@ -152,9 +174,22 @@ export default function SchedulePage() {
     if (date) window.localStorage.setItem(STORAGE_KEY, date);
   }, [date]);
 
-  // Realtime subscription
+  // Live updates from other devices.
+  // Realtime is best-effort: a phone that sleeps, switches tabs or changes
+  // network misses events and nothing replays them. So alongside the
+  // subscription we re-read the day quietly when (a) the subscription connects
+  // or reconnects, (b) the page becomes visible / focused / back online, and
+  // (c) every 30 s while visible. Deletes cannot be filtered by date on the
+  // server (only the primary key arrives), so they use an unfiltered binding.
   useEffect(() => {
-    if (!date) return;
+    if (!date) return undefined;
+
+    let debounce = null;
+    const onChange = () => {
+      clearTimeout(debounce); // a saved schedule is many inserts: reload once
+      debounce = setTimeout(refreshQuiet, 250);
+    };
+
     const channel = supabase
       .channel(`public:matches:date=${date}`)
       .on(
@@ -165,15 +200,48 @@ export default function SchedulePage() {
           table: "matches",
           filter: `match_date=eq.${date}`,
         },
-        () => loadSavedMatches(),
+        onChange,
       )
-      .subscribe();
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "matches" },
+        onChange,
+      )
+      .subscribe((status, err) => {
+        if (status === "SUBSCRIBED") refreshQuiet();
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn("schedule realtime", status, err?.message || "");
+        }
+      });
+
+    let last = 0;
+    const catchUp = () => {
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now - last < 1500) return; // several triggers fire together on resume
+      last = now;
+      refreshQuiet();
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    window.addEventListener("focus", catchUp);
+    window.addEventListener("online", catchUp);
+    window.addEventListener("pageshow", catchUp);
+    const poll = setInterval(catchUp, 30000);
+
     return () => {
+      clearTimeout(debounce);
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", catchUp);
+      window.removeEventListener("focus", catchUp);
+      window.removeEventListener("online", catchUp);
+      window.removeEventListener("pageshow", catchUp);
       try {
         supabase.removeChannel(channel);
-      } catch (e) {}
+      } catch (e) {
+        /* ignore */
+      }
     };
-  }, [date, loadSavedMatches]);
+  }, [date, refreshQuiet]);
 
   function chooseDate(d) {
     syncCounts.current = true; // fill Courts/Rounds once this date has loaded
