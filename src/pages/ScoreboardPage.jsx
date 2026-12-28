@@ -73,6 +73,38 @@ function fmtDateShort(d) {
 const THIS_YEAR = new Date().getFullYear();
 const LAST_YEAR = THIS_YEAR - 1;
 
+// Local calendar date as YYYY-MM-DD (not UTC, so Stockholm evenings stay correct)
+function toLocalISO(d) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+// Rolling window ending today and starting n months earlier (e.g. 28 Nov ->
+// 28 Dec for 1 month). A day that does not exist in the earlier month (31 Mar
+// minus 1 month) is clamped to that month's last day. Evaluated when the
+// filter is applied, so the window moves forward day by day.
+function rollingMonthsFilter(n) {
+  const today = new Date();
+  const first = new Date(today.getFullYear(), today.getMonth() - n, 1);
+  const lastDay = new Date(
+    first.getFullYear(),
+    first.getMonth() + 1,
+    0,
+  ).getDate();
+  const start = new Date(
+    first.getFullYear(),
+    first.getMonth(),
+    Math.min(today.getDate(), lastDay),
+  );
+  return {
+    type: "range",
+    start: toLocalISO(start),
+    end: toLocalISO(today),
+    label: `Last ${n} ${n === 1 ? "month" : "months"}`,
+  };
+}
+
 // Build p_start / p_end from a filter descriptor
 function dateRangeFromFilter(filter) {
   switch (filter.type) {
@@ -103,6 +135,7 @@ function filterLabel(filter) {
     case "sessions":
       return `Last ${filter.n} sessions`;
     case "range":
+      if (filter.label) return filter.label;
       if (filter.start && filter.end) return `${filter.start} → ${filter.end}`;
       if (filter.start) return `From ${filter.start}`;
       if (filter.end) return `Until ${filter.end}`;
@@ -731,6 +764,8 @@ export default function ScoreboardPage() {
     let f;
     if (periodSel === "all") {
       f = { type: "all" };
+    } else if (periodSel.startsWith("months")) {
+      f = rollingMonthsFilter(parseInt(periodSel.replace("months", ""), 10));
     } else if (periodSel === "thisyear") {
       f = { type: "year", year: THIS_YEAR };
     } else if (periodSel === "lastyear") {
@@ -1348,6 +1383,9 @@ export default function ScoreboardPage() {
               onChange={(e) => setPeriodSel(e.target.value)}
             >
               <option value="all">All time</option>
+              <option value="months1">Last 1 month</option>
+              <option value="months3">Last 3 months</option>
+              <option value="months6">Last 6 months</option>
               <option value="last5">Last 5 sessions</option>
               <option value="last10">Last 10 sessions</option>
               <option value="last20">Last 20 sessions</option>
@@ -1531,7 +1569,22 @@ export default function ScoreboardPage() {
             }}
           >
             <span className="card-title">{filterLabel(filter)}</span>
-            {/* Date range subtitle — only shown for sessions filter once resolved */}
+            {/* Date range subtitle — sessions filter once resolved, and the
+                rolling "last N months" presets (dates are the point there) */}
+            {filter.type === "range" &&
+              filter.label &&
+              filter.start &&
+              filter.end && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: "var(--muted)",
+                    fontWeight: 500,
+                  }}
+                >
+                  {fmtDateShort(filter.start)} → {fmtDateShort(filter.end)}
+                </span>
+              )}
             {filter.type === "sessions" &&
               resolvedRange?.start &&
               resolvedRange?.end && (
