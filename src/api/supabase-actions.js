@@ -74,6 +74,19 @@ export async function fetchLatestScheduleDate() {
   return { data: data?.[0]?.match_date ?? null, error };
 }
 
+// Dates that still have games without a result (match_date only). Newest
+// first, capped at PostgREST's 1000-row default, which is far more than a
+// normal run of unrecorded games.
+export async function fetchPendingScheduleDates() {
+  const { data, error } = await supabase
+    .from("matches")
+    .select("match_date")
+    .is("winner", null)
+    .order("match_date", { ascending: false })
+    .limit(1000);
+  return { data, error };
+}
+
 export async function fetchMatchesForDate(dateStr) {
   const { data, error } = await supabase
     .from("matches")

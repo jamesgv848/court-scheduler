@@ -20,6 +20,7 @@ import {
 } from "../api/supabase-actions";
 import { SkipEndIcon, SpinnerIcon } from "../components/ButtonIcons";
 import MatchCard from "../components/MatchCard";
+import DateField from "../components/DateField";
 import { parseScore } from "../utils/pairGames";
 import ConfirmModal from "../components/ConfirmModal";
 
@@ -264,6 +265,8 @@ export default function SchedulePage() {
     try {
       const { error } = await saveScheduleToDb(preview, date);
       if (error) throw error;
+      // calendar dots (scheduled / recorded dates) are now out of date
+      window.dispatchEvent(new Event("scores-changed"));
       await loadSavedMatches();
       setPreview([]);
       setAvailable([]);
@@ -285,6 +288,7 @@ export default function SchedulePage() {
     try {
       const { data, error } = await deleteScheduleForDate(date);
       if (error) throw error;
+      window.dispatchEvent(new Event("scores-changed"));
       await loadSavedMatches();
       setPreview([]);
       setAvailable([]);
@@ -424,23 +428,12 @@ export default function SchedulePage() {
             style={{
               display: "flex",
               gap: 8,
-              flexWrap: "nowrap",
+              flexWrap: "wrap",
               alignItems: "flex-end",
               marginBottom: 12,
             }}
           >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap" style={{ minWidth: 0 }}>
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => chooseDate(e.target.value)}
-                />
-              </div>
-            </div>
+            <DateField value={date} onChange={chooseDate} showScheduled />
             <button
               type="button"
               className="btn small schedule-latest-btn"

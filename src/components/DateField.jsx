@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import useRecordedDates from "../hooks/useRecordedDates";
+import useScheduledDates from "../hooks/useScheduledDates";
 
 // Calendar date field. The value is an ISO "YYYY-MM-DD" string (or ""), exactly
 // like a native <input type="date">, so pages keep their state unchanged.
@@ -7,6 +8,8 @@ import useRecordedDates from "../hooks/useRecordedDates";
 //  - the calendar opens in the page flow, under the row the field sits in
 //    (render the field inside a flex row with flexWrap: "wrap")
 //  - green dot = results recorded; ring = today; blue = selected
+//  - showScheduled: a hollow dot marks a date with games scheduled but none
+//    recorded yet (the Schedule page uses it; other screens do not)
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -54,7 +57,12 @@ function Chevron({ dir }) {
   );
 }
 
-export default function DateField({ value, onChange, label = "Date" }) {
+export default function DateField({
+  value,
+  onChange,
+  label = "Date",
+  showScheduled = false,
+}) {
   const [open, setOpen] = useState(false);
   const sel = parseIso(value);
   const now = parseIso(todayIso());
@@ -66,6 +74,7 @@ export default function DateField({ value, onChange, label = "Date" }) {
   const popRef = useRef(null);
   const fieldRef = useRef(null);
   const recorded = useRecordedDates(open);
+  const scheduled = useScheduledDates(open && showScheduled);
   const today = todayIso();
 
   // Month shown when opening: the selected date's month, else the current one.
@@ -173,11 +182,14 @@ export default function DateField({ value, onChange, label = "Date" }) {
             {cells.map((c) => {
               const id = iso(c.y, c.m, c.d);
               const has = recorded ? recorded.has(id) : false;
+              const sched =
+                showScheduled && !has && scheduled ? scheduled.has(id) : false;
               const isSel = id === value;
               const cls = [
                 "cal-day",
                 c.outside ? "is-outside" : "",
                 has ? "has-results" : "",
+                sched ? "has-schedule" : "",
                 id === today ? "is-today" : "",
                 isSel ? "is-selected" : "",
               ].filter(Boolean).join(" ");
@@ -187,7 +199,7 @@ export default function DateField({ value, onChange, label = "Date" }) {
                   type="button"
                   className={cls}
                   aria-pressed={isSel}
-                  aria-label={`${c.d} ${MONTHS[c.m]} ${c.y}${has ? ", results recorded" : ""}${id === today ? ", today" : ""}`}
+                  aria-label={`${c.d} ${MONTHS[c.m]} ${c.y}${has ? ", results recorded" : ""}${sched ? ", scheduled" : ""}${id === today ? ", today" : ""}`}
                   onClick={() => pick(c)}
                 >
                   {c.d}
@@ -197,6 +209,9 @@ export default function DateField({ value, onChange, label = "Date" }) {
           </div>
           <div className="cal-legend">
             <span><i className="cal-dot" /> Results recorded</span>
+            {showScheduled && (
+              <span><i className="cal-dot hollow" /> Scheduled</span>
+            )}
             <span><i className="cal-ring" /> Today</span>
           </div>
         </div>
