@@ -12,8 +12,18 @@ import useScheduledDates from "../hooks/useScheduledDates";
 //    recorded yet (the Schedule page uses it; other screens do not)
 
 const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -50,8 +60,17 @@ function buildMonth(y, m) {
 
 function Chevron({ dir }) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d={dir === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
     </svg>
   );
@@ -113,7 +132,9 @@ export default function DateField({
   // the page as little as possible.
   useEffect(() => {
     if (!open) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const reduce = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     popRef.current?.scrollIntoView({
       block: "nearest",
       behavior: reduce ? "auto" : "smooth",
@@ -159,17 +180,31 @@ export default function DateField({
         <div
           className="cal-pop"
           role="dialog"
-          aria-label={label === "Date" ? "Choose date" : `Choose ${label.toLowerCase()} date`}
+          aria-label={
+            label === "Date"
+              ? "Choose date"
+              : `Choose ${label.toLowerCase()} date`
+          }
           ref={popRef}
         >
           <div className="cal-head">
-            <button type="button" className="cal-nav" aria-label="Previous month" onClick={() => shift(-1)}>
+            <button
+              type="button"
+              className="cal-nav"
+              aria-label="Previous month"
+              onClick={() => shift(-1)}
+            >
               <Chevron dir="left" />
             </button>
             <div className="cal-title" aria-live="polite">
               {MONTHS[view.m]} {view.y}
             </div>
-            <button type="button" className="cal-nav" aria-label="Next month" onClick={() => shift(1)}>
+            <button
+              type="button"
+              className="cal-nav"
+              aria-label="Next month"
+              onClick={() => shift(1)}
+            >
               <Chevron dir="right" />
             </button>
           </div>
@@ -192,7 +227,9 @@ export default function DateField({
                 sched ? "has-schedule" : "",
                 id === today ? "is-today" : "",
                 isSel ? "is-selected" : "",
-              ].filter(Boolean).join(" ");
+              ]
+                .filter(Boolean)
+                .join(" ");
               return (
                 <button
                   key={id}
@@ -208,11 +245,17 @@ export default function DateField({
             })}
           </div>
           <div className="cal-legend">
-            <span><i className="cal-dot" /> Results recorded</span>
+            <span>
+              <i className="cal-dot" /> Results recorded
+            </span>
             {showScheduled && (
-              <span><i className="cal-dot hollow" /> Scheduled</span>
+              <span>
+                <i className="cal-dot hollow" /> Scheduled
+              </span>
             )}
-            <span><i className="cal-ring" /> Today</span>
+            <span>
+              <i className="cal-ring" /> Today
+            </span>
           </div>
         </div>
       )}
