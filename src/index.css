@@ -1106,8 +1106,8 @@ textarea:focus {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 6px 8px 6px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface2);
@@ -1117,10 +1117,6 @@ textarea:focus {
   font-weight: 700;
   text-align: left;
   cursor: pointer;
-}
-.plan-toggle-chev {
-  color: var(--muted);
-  font-size: 12px;
 }
 .plan-panel {
   margin-top: 10px;

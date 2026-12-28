@@ -507,8 +507,11 @@ export default function SchedulePage() {
               👥 Players
               {available.length > 0 ? ` · ${available.length}` : ""} · Generate
             </span>
-            <span className="plan-toggle-chev" aria-hidden="true">
-              {planOpen ? "▴" : "▾"}
+            <span
+              className={`rf-chev${planOpen ? " up" : ""}`}
+              aria-hidden="true"
+            >
+              <ChevronIcon />
             </span>
           </button>
 
