@@ -23,6 +23,7 @@ import MatchCard from "../components/MatchCard";
 import DateField from "../components/DateField";
 import { parseScore } from "../utils/pairGames";
 import ConfirmModal from "../components/ConfirmModal";
+import useNotice from "../hooks/useNotice";
 
 const STORAGE_KEY = "cs_selected_date";
 
@@ -72,6 +73,7 @@ export default function SchedulePage() {
   const [pairingMap, setPairingMap] = useState(new Map());
   const [opponentMap, setOpponentMap] = useState(new Map());
   const [ratingsMap, setRatingsMap] = useState(new Map());
+  const { notify, noticeModal } = useNotice();
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -187,13 +189,17 @@ export default function SchedulePage() {
       const { data, error } = await fetchLatestScheduleDate();
       if (error) throw error;
       if (!data) {
-        alert("No saved schedules yet.");
+        notify(
+          "warning",
+          "No saved schedules yet",
+          "Generate and save a schedule first.",
+        );
         return;
       }
       chooseDate(data);
     } catch (err) {
       console.error("loadLatest", err);
-      alert("Could not find the latest schedule: " + err.message);
+      notify("error", "Could not find the latest schedule", err.message);
     } finally {
       setLoadingLatest(false);
     }
@@ -211,7 +217,11 @@ export default function SchedulePage() {
     const matchesPerCourt = parsePositiveInt(matchesPerCourtInput, 5);
 
     if (!available || available.length < 4) {
-      alert("Select at least 4 players");
+      notify(
+        "warning",
+        "Select at least 4 players",
+        "Pick the players for this session, then press Generate.",
+      );
       return;
     }
 
@@ -252,13 +262,13 @@ export default function SchedulePage() {
       setPreview(enriched);
     } catch (err) {
       console.error("generate error", err);
-      alert("Failed to generate: " + err.message);
+      notify("error", "Could not generate", err.message);
     }
   }
 
   async function _doSave() {
     if (!preview || preview.length === 0) {
-      alert("No schedule to save");
+      notify("warning", "No schedule to save", "Generate a schedule first.");
       return;
     }
     setLoadingSave(true);
@@ -271,9 +281,9 @@ export default function SchedulePage() {
       setPreview([]);
       setAvailable([]);
       await loadHistory();
-      alert("Schedule saved.");
+      notify("success", "Schedule saved", `The schedule for ${date} is saved.`);
     } catch (err) {
-      alert("Failed to save: " + err.message);
+      notify("error", "Could not save", err.message);
     } finally {
       setLoadingSave(false);
     }
@@ -281,7 +291,7 @@ export default function SchedulePage() {
 
   async function _doClear() {
     if (!date) {
-      alert("Select a date first");
+      notify("warning", "Select a date first");
       return;
     }
     setClearing(true);
@@ -293,9 +303,13 @@ export default function SchedulePage() {
       setPreview([]);
       setAvailable([]);
       await loadHistory();
-      alert(`Cleared ${data?.length ?? 0} matches for ${date}.`);
+      notify(
+        "success",
+        "Schedule cleared",
+        `Removed ${data?.length ?? 0} matches for ${date}.`,
+      );
     } catch (err) {
-      alert("Failed to clear: " + err.message);
+      notify("error", "Could not clear", err.message);
     } finally {
       setClearing(false);
     }
@@ -303,7 +317,11 @@ export default function SchedulePage() {
 
   function handleGenerateConfirm() {
     if (!available || available.length < 4) {
-      alert("Select at least 4 players");
+      notify(
+        "warning",
+        "Select at least 4 players",
+        "Pick the players for this session, then press Generate.",
+      );
       return;
     }
     setModalState({
@@ -315,14 +333,14 @@ export default function SchedulePage() {
   }
   function handleSaveConfirm() {
     if (!preview || preview.length === 0) {
-      alert("Generate first.");
+      notify("warning", "Generate first", "Press Generate, then Save.");
       return;
     }
     setModalState({ open: true, type: "save", payload: null, loading: false });
   }
   function handleClearConfirm() {
     if (!date) {
-      alert("Select a date first");
+      notify("warning", "Select a date first");
       return;
     }
     setModalState({ open: true, type: "clear", payload: null, loading: false });
@@ -704,6 +722,8 @@ export default function SchedulePage() {
       )}
 
       <div style={{ height: 16 }} />
+
+      {noticeModal}
 
       <ConfirmModal
         open={modalState.open}
