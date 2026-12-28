@@ -850,9 +850,13 @@ function RoundBlock({
   const allDone = partDone === total;
   const isCurrent = String(roundNum) === String(currentRound);
   const games = [...roundMatches].sort((a, b) => a.court - b.court);
-  const resting = (roundMatches[0]?.resting_player_ids || [])
-    .map((id) => playersMap[id])
-    .filter(Boolean);
+  // Resting is stored on every game of the round but is cleared on a game when
+  // its players are edited, so read all of them, and drop anyone now playing.
+  const playingIds = new Set(games.flatMap((m) => m.player_ids || []));
+  const restingIds = [
+    ...new Set(roundMatches.flatMap((m) => m.resting_player_ids || [])),
+  ].filter((id) => !playingIds.has(id));
+  const resting = restingIds.map((id) => playersMap[id]).filter(Boolean);
 
   if (allDone && !open) {
     return (
@@ -924,7 +928,22 @@ function RoundBlock({
       <div className="round-games-row">
         {games.map((m) => (
           <div key={m.id} className="round-game-slot">
-            <MatchCard match={m} playersMap={playersMap} onChange={onChange} />
+            <MatchCard
+              match={m}
+              playersMap={playersMap}
+              onChange={onChange}
+              roundInfo={{
+                games: games
+                  .filter((g) => g.id !== m.id)
+                  .map((g) => ({
+                    match_index: g.match_index,
+                    court: g.court,
+                    player_ids: g.player_ids,
+                  })),
+                resting: restingIds,
+                round: roundNum,
+              }}
+            />
           </div>
         ))}
       </div>
