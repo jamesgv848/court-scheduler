@@ -23,6 +23,7 @@ import {
   CheckIcon,
   SpinnerIcon,
 } from "../components/ButtonIcons";
+import DateField from "../components/DateField";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -72,6 +73,38 @@ function fmtDateShort(d) {
 const THIS_YEAR = new Date().getFullYear();
 const LAST_YEAR = THIS_YEAR - 1;
 
+// Local calendar date as YYYY-MM-DD (not UTC, so Stockholm evenings stay correct)
+function toLocalISO(d) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+// Rolling window ending today and starting n months earlier (e.g. 28 Nov ->
+// 28 Dec for 1 month). A day that does not exist in the earlier month (31 Mar
+// minus 1 month) is clamped to that month's last day. Evaluated when the
+// filter is applied, so the window moves forward day by day.
+function rollingMonthsFilter(n) {
+  const today = new Date();
+  const first = new Date(today.getFullYear(), today.getMonth() - n, 1);
+  const lastDay = new Date(
+    first.getFullYear(),
+    first.getMonth() + 1,
+    0,
+  ).getDate();
+  const start = new Date(
+    first.getFullYear(),
+    first.getMonth(),
+    Math.min(today.getDate(), lastDay),
+  );
+  return {
+    type: "range",
+    start: toLocalISO(start),
+    end: toLocalISO(today),
+    label: `Last ${n} ${n === 1 ? "month" : "months"}`,
+  };
+}
+
 // Build p_start / p_end from a filter descriptor
 function dateRangeFromFilter(filter) {
   switch (filter.type) {
@@ -102,6 +135,7 @@ function filterLabel(filter) {
     case "sessions":
       return `Last ${filter.n} sessions`;
     case "range":
+      if (filter.label) return filter.label;
       if (filter.start && filter.end) return `${filter.start} → ${filter.end}`;
       if (filter.start) return `From ${filter.start}`;
       if (filter.end) return `Until ${filter.end}`;
@@ -517,6 +551,7 @@ export default function ScoreboardPage() {
   // and the Overall table describing an older request than the one on screen.
   const topSeq = useRef(0);
   const dateSeq = useRef(0); // shared by loadByDate, loadLatest and Clear
+  const dateRef = useRef(""); // latest value of `date`, for effects and event handlers
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState("wins");
   const [sortDir, setSortDir] = useState("desc");
@@ -653,9 +688,13 @@ export default function ScoreboardPage() {
     [filter],
   ); // eslint-disable-line
 
-  // ── Load by date (bottom table, unchanged) ─────────────────────────────────
+  // ── Load by date (bottom table) ────────────────────────────────────────────
+  // Stable identity on purpose: it must not depend on `date`. If it did, every
+  // date change would re-create it, re-run the page-load effect below and
+  // reload the Overall table (collapsing the page and jumping the scroll) and
+  // load the by-date rows a second time. Callers always pass the date.
   const loadByDate = useCallback(
-    async (d = date) => {
+    async (d) => {
       const seq = ++dateSeq.current;
       if (!d) {
         setByDate([]);
@@ -680,7 +719,7 @@ export default function ScoreboardPage() {
         if (seq === dateSeq.current) setLoadingDate(false);
       }
     },
-    [date],
+    [],
   );
 
   // ── Jump to the newest session date ────────────────────────────────────────
@@ -700,22 +739,33 @@ export default function ScoreboardPage() {
     loadByDate(latest);
   }
 
+  // Keeps "the current date" available to the page-load effect and the
+  // scores-changed handler without making them depend on it. Declared before
+  // that effect so it is already up to date whenever the effect runs.
+  useEffect(() => {
+    dateRef.current = date;
+  }, [date]);
+
+  // Runs on mount and when the period filter changes (loadTop's identity
+  // follows `filter`), not when the date changes.
   useEffect(() => {
     loadTop();
-    if (date) loadByDate(date);
+    if (dateRef.current) loadByDate(dateRef.current);
     const onChanged = () => {
       loadTop();
-      if (date) loadByDate(date);
+      if (dateRef.current) loadByDate(dateRef.current);
     };
     window.addEventListener("scores-changed", onChanged);
     return () => window.removeEventListener("scores-changed", onChanged);
-  }, [loadTop, loadByDate]); // eslint-disable-line
+  }, [loadTop, loadByDate]);
 
   // ── Apply filter from dropdown / custom inputs ────────────────────────────
   function applyFilter() {
     let f;
     if (periodSel === "all") {
       f = { type: "all" };
+    } else if (periodSel.startsWith("months")) {
+      f = rollingMonthsFilter(parseInt(periodSel.replace("months", ""), 10));
     } else if (periodSel === "thisyear") {
       f = { type: "year", year: THIS_YEAR };
     } else if (periodSel === "lastyear") {
@@ -1333,6 +1383,9 @@ export default function ScoreboardPage() {
               onChange={(e) => setPeriodSel(e.target.value)}
             >
               <option value="all">All time</option>
+              <option value="months1">Last 1 month</option>
+              <option value="months3">Last 3 months</option>
+              <option value="months6">Last 6 months</option>
               <option value="last5">Last 5 sessions</option>
               <option value="last10">Last 10 sessions</option>
               <option value="last20">Last 20 sessions</option>
@@ -1447,30 +1500,12 @@ export default function ScoreboardPage() {
                     alignItems: "flex-end",
                   }}
                 >
-                  <div style={{ flex: 1, minWidth: 130 }}>
-                    <label className="form-label">From</label>
-                    <div className="date-input-wrap">
-                      <span className="date-input-icon">📅</span>
-                      <input
-                        className="date-input"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => setCustomFrom(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ flex: 1, minWidth: 130 }}>
-                    <label className="form-label">To</label>
-                    <div className="date-input-wrap">
-                      <span className="date-input-icon">📅</span>
-                      <input
-                        className="date-input"
-                        type="date"
-                        value={customTo}
-                        onChange={(e) => setCustomTo(e.target.value)}
-                      />
-                    </div>
-                  </div>
+                  <DateField
+                    label="From"
+                    value={customFrom}
+                    onChange={setCustomFrom}
+                  />
+                  <DateField label="To" value={customTo} onChange={setCustomTo} />
                 </div>
               )}
             </div>
@@ -1534,7 +1569,22 @@ export default function ScoreboardPage() {
             }}
           >
             <span className="card-title">{filterLabel(filter)}</span>
-            {/* Date range subtitle — only shown for sessions filter once resolved */}
+            {/* Date range subtitle — sessions filter once resolved, and the
+                rolling "last N months" presets (dates are the point there) */}
+            {filter.type === "range" &&
+              filter.label &&
+              filter.start &&
+              filter.end && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: "var(--muted)",
+                    fontWeight: 500,
+                  }}
+                >
+                  {fmtDateShort(filter.start)} → {fmtDateShort(filter.end)}
+                </span>
+              )}
             {filter.type === "sessions" &&
               resolvedRange?.start &&
               resolvedRange?.end && (
@@ -1624,21 +1674,13 @@ export default function ScoreboardPage() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ flex: 1, minWidth: 120 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap">
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => {
-                    setDate(e.target.value);
-                    if (e.target.value) loadByDate(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
+            <DateField
+              value={date}
+              onChange={(v) => {
+                setDate(v);
+                if (v) loadByDate(v);
+              }}
+            />
             <button
               className="btn small"
               onClick={() => loadByDate(date)}
@@ -1677,7 +1719,8 @@ export default function ScoreboardPage() {
             Choose a date above.
           </div>
         )}
-        {date && loadingDate && (
+        {/* First load, nothing on screen yet: a simple line */}
+        {date && loadingDate && sorted2.length === 0 && (
           <div style={{ padding: 12, color: "var(--muted)" }}>Loading…</div>
         )}
         {date && !loadingDate && sorted2.length === 0 && (
@@ -1685,8 +1728,19 @@ export default function ScoreboardPage() {
             No scores for this date.
           </div>
         )}
-        {date && !loadingDate && sorted2.length > 0 && (
-          <>
+        {/* Rows on screen: keep them (dimmed, not tappable) while a reload is
+            in flight, so the page keeps its height and the scroll position
+            does not jump. The new rows replace them when they arrive. */}
+        {date && sorted2.length > 0 && (
+          <div
+            className={`by-date-results${loadingDate ? " is-reloading" : ""}`}
+            aria-busy={loadingDate}
+          >
+            {loadingDate && (
+              <div className="by-date-reloading" role="status">
+                Loading…
+              </div>
+            )}
             <ScoreTable
               rows={sorted2}
               sk={sortKey2}
@@ -1700,7 +1754,7 @@ export default function ScoreboardPage() {
                 <SBCard key={r.id} row={r} i={i} pairDate={loadedDate || null} />
               ))}
             </div>
-          </>
+          </div>
         )}
       </div>
 

@@ -63,6 +63,17 @@ export async function saveScheduleToDb(schedule, matchDate) {
   }
 }
 
+// Newest date that has any saved schedule row, whether or not scores are
+// recorded yet. (Not get_session_dates: that only returns dates with a winner.)
+export async function fetchLatestScheduleDate() {
+  const { data, error } = await supabase
+    .from("matches")
+    .select("match_date")
+    .order("match_date", { ascending: false })
+    .limit(1);
+  return { data: data?.[0]?.match_date ?? null, error };
+}
+
 export async function fetchMatchesForDate(dateStr) {
   const { data, error } = await supabase
     .from("matches")

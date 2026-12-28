@@ -1644,7 +1644,7 @@ textarea:focus {
 }
 .player-avatar {
   width: 34px;
-  height: 34px;
+  height: 35px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--accent-dim);
@@ -2093,4 +2093,240 @@ textarea:focus {
   font-size: 12px;
   line-height: 16px;
   color: var(--muted);
+}
+
+/* Scores → by-date table: while a reload is in flight the previous rows stay on
+   screen (dimmed, not tappable) so the page height and scroll position hold. */
+.by-date-results {
+  position: relative;
+}
+.by-date-results.is-reloading > :not(.by-date-reloading) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.by-date-reloading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ── DateField (calendar) ─────────────────────────────────────────────────
+   The field is a button styled like .date-input. The popup is a full-width
+   flex item that wraps onto its own line under the row, so it sits in the
+   page flow (pushes content down) instead of covering it. */
+.date-field-btn {
+  text-align: left;
+  display: block;
+  line-height: 1.2;
+}
+.date-field-btn.is-empty {
+  color: var(--muted);
+}
+.cal-pop {
+  order: 99;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  margin-top: 2px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cal-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+.cal-nav {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+}
+.cal-nav:active {
+  background: var(--surface2);
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.cal-dow span {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.cal-day {
+  position: relative;
+  height: 44px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.cal-day.is-outside {
+  color: #b6bcc6;
+}
+.cal-day.has-results {
+  font-weight: 800;
+}
+.cal-day.has-results::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: #1a7f37;
+}
+.cal-day.is-today {
+  border-color: var(--accent);
+}
+.cal-day.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  font-weight: 800;
+}
+.cal-day.is-selected.has-results::after {
+  background: #fff;
+}
+.cal-day:focus-visible,
+.cal-nav:focus-visible,
+.date-field-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.cal-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1a7f37;
+}
+.cal-ring {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 2px solid var(--accent);
+}
+
+/* Schedule → Date / Latest / Courts / Rounds row: one line at phone widths.
+   Date and number fields are narrower and the labels a notch smaller to make
+   room for the 'Latest schedule' icon button. (Nothing here sets a font-size on
+   the date input itself.) */
+.schedule-latest-btn {
+  flex: none;
+  width: 40px;
+  height: 35px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.schedule-count-label {
+  font-size: 9px;
+  letter-spacing: 0.4px;
+}
+.schedule-count-input {
+  width: 48px;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+/* Pairing → per-pair game scores for the chosen date. Blue solid = won,
+   red outlined = lost (fill + hue differ, so it also reads for red/green
+   colour blindness). */
+.pg-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.pg-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pg-chip.is-win {
+  background: #0b5cad;
+  border-color: #0b5cad;
+  color: #fff;
+}
+.pg-chip.is-loss {
+  background: #fff;
+  border-color: #c62828;
+  color: #b71c1c;
+}
+.pg-more {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.pg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.pg-legend .pg-chip {
+  padding: 0 6px;
 }
