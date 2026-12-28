@@ -9,6 +9,13 @@ import {
 } from "../api/supabase-actions";
 import { parseScore } from "../utils/pairGames";
 import useNotice from "../hooks/useNotice";
+import PlayerPicker from "./PlayerPicker";
+import {
+  applyPick,
+  hasChanges,
+  slotWas,
+  summarize,
+} from "../utils/editPlayers";
 
 // ── StarRating component ──────────────────────────────────────────────────────
 // Used in both the winner dialog (during recording) and inline on the card footer
@@ -185,7 +192,16 @@ function validateMatchScore(scoreText, format = "21") {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function MatchCard({ match, playersMap, onChange }) {
+const NO_ROUND_INFO = { games: [], resting: [], round: null };
+
+// roundInfo (optional): the other games of this round and who is resting, so
+// the player picker can tag names. { round, games: [{match_index, court, player_ids}], resting: [id] }
+export default function MatchCard({
+  match,
+  playersMap,
+  onChange,
+  roundInfo = NO_ROUND_INFO,
+}) {
   const [busy, setBusy] = useState(false);
   const { notify, noticeModal } = useNotice();
 
@@ -195,6 +211,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
 
   const [editOpen, setEditOpen] = useState(false);
   const [editPlayers, setEditPlayers] = useState([]);
+  const [pickSlot, setPickSlot] = useState(null); // slot being chosen, or null
 
   const [winnerOpen, setWinnerOpen] = useState(false);
   const [pendingTeam, setPendingTeam] = useState(null);
@@ -352,11 +369,77 @@ export default function MatchCard({ match, playersMap, onChange }) {
   // ── Edit players ──────────────────────────────────────────────────────────
   function openEdit() {
     setEditPlayers([...pids]);
+    setPickSlot(null);
     setEditOpen(true);
+  }
+
+  function closeEdit() {
+    setPickSlot(null);
+    setEditOpen(false);
+  }
+
+  // Picker content for one slot: who is already here, who plays elsewhere in
+  // this round, who rests. Tags only inform; nothing is blocked, because a
+  // player may be moved in first and the other game fixed afterwards.
+  function pickerGroups(slot) {
+    const inGame = new Set(editPlayers);
+    const elsewhere = new Map();
+    roundInfo.games.forEach((g) =>
+      (g.player_ids || []).forEach((id) => elsewhere.set(id, g)),
+    );
+    const resting = new Set(roundInfo.resting);
+    const byName = (a, b) => nameOf(a).localeCompare(nameOf(b));
+    const all = Object.keys(playersMap).sort(byName);
+    const cur = editPlayers[slot];
+    const here = [cur, ...editPlayers.filter((id) => id !== cur)].map((id) => ({
+      id,
+      name: nameOf(id),
+      current: id === cur,
+      tag: id === cur ? "Current" : "In this game · swap",
+      tone: id === cur ? "cur" : "in",
+    }));
+    const rest = all.filter((id) => !inGame.has(id));
+    return [
+      { title: "In this game", rows: here },
+      {
+        title: "Playing this round",
+        rows: rest
+          .filter((id) => elsewhere.has(id))
+          .map((id) => ({
+            id,
+            name: nameOf(id),
+            tag: `Game #${elsewhere.get(id).match_index} · C${elsewhere.get(id).court}`,
+            tone: "play",
+          })),
+      },
+      {
+        title: "Resting this round",
+        rows: rest
+          .filter((id) => !elsewhere.has(id) && resting.has(id))
+          .map((id) => ({
+            id,
+            name: nameOf(id),
+            tag: "Resting",
+            tone: "rest",
+          })),
+      },
+      {
+        title: "Not in this round",
+        rows: rest
+          .filter((id) => !elsewhere.has(id) && !resting.has(id))
+          .map((id) => ({
+            id,
+            name: nameOf(id),
+            tag: pids.includes(id) ? "Was in this game" : undefined,
+            tone: "in",
+          })),
+      },
+    ];
   }
 
   async function doSaveEditedPlayers() {
     const unique = new Set(editPlayers.filter(Boolean));
+    if (!hasChanges(pids, editPlayers)) return;
     if (unique.size !== 4) {
       notify(
         "warning",
@@ -369,7 +452,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
     try {
       const { error } = await updateMatchPlayers(match.id, editPlayers);
       if (error) throw error;
-      setEditOpen(false);
+      closeEdit();
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
     } catch {
@@ -799,115 +882,121 @@ export default function MatchCard({ match, playersMap, onChange }) {
       {/* ── Edit players dialog ── */}
       {editOpen &&
         (() => {
-          const slots = [
-            { label: "Team A · P1", idx: 0, isA: true },
-            { label: "Team A · P2", idx: 1, isA: true },
-            { label: "Team B · P1", idx: 2, isA: false },
-            { label: "Team B · P2", idx: 3, isA: false },
-          ];
-          const hasDupe = new Set(editPlayers.filter(Boolean)).size < 4;
+          const was = slotWas(pids, editPlayers);
+          const changed = hasChanges(pids, editPlayers);
+          const lines = summarize(pids, editPlayers, nameOf);
+          const elsewhere = new Map();
+          roundInfo.games.forEach((g) =>
+            (g.player_ids || []).forEach((id) => elsewhere.set(id, g)),
+          );
+          // players brought in from another game of this round
+          const brought = editPlayers.filter(
+            (id) => !pids.includes(id) && elsewhere.has(id),
+          );
+          const slotBtn = (idx) => (
+            <button
+              type="button"
+              key={idx}
+              className={`ep-slot${was[idx] ? " chg" : ""}`}
+              onClick={() => setPickSlot(idx)}
+              aria-label={`${nameOf(editPlayers[idx])}. Change player`}
+            >
+              <b>{nameOf(editPlayers[idx])}</b>
+              {was[idx] && <small>was {nameOf(was[idx])}</small>}
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3.5 6l4.5 4.5L12.5 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          );
           return (
-            <Dialog onClose={() => !busy && setEditOpen(false)}>
-              <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>
-                Edit Players
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: "var(--muted)",
-                  marginBottom: 14,
-                }}
-              >
-                Game #{match.match_index} · Court {match.court}
-              </div>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 10,
-                  marginBottom: 12,
-                }}
-              >
-                {slots.map(({ label, idx, isA }) => (
-                  <div key={idx}>
-                    <label
-                      style={{
-                        display: "block",
-                        fontSize: 9,
-                        fontWeight: 700,
-                        textTransform: "uppercase",
-                        letterSpacing: 0.5,
-                        marginBottom: 4,
-                        color: isA ? "var(--primary)" : "var(--success)",
-                      }}
-                    >
-                      {label}
-                    </label>
-                    <select
-                      value={editPlayers[idx] || ""}
-                      onChange={(e) => {
-                        const next = [...editPlayers];
-                        next[idx] = e.target.value;
-                        setEditPlayers(next);
-                      }}
-                      style={{
-                        width: "100%",
-                        padding: "6px 8px",
-                        borderRadius: 7,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        outline: "none",
-                        fontFamily: "inherit",
-                        background: isA
-                          ? "var(--primary-dim)"
-                          : "var(--success-dim)",
-                        border: `1px solid ${isA ? "var(--primary-border)" : "var(--success-border)"}`,
-                        color: "var(--text)",
-                      }}
-                    >
-                      {Object.entries(playersMap).map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-              {hasDupe && (
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--danger)",
-                    marginBottom: 10,
-                    background: "var(--danger-dim)",
-                    border: "1px solid var(--danger-border)",
-                    borderRadius: 6,
-                    padding: "6px 10px",
-                  }}
-                >
-                  ⚠ Each position must have a different player
+            <>
+              <Dialog onClose={() => !busy && closeEdit()}>
+                <div className="ep-title">Edit players</div>
+                <div className="ep-sub">
+                  <b>#{match.match_index}</b>
+                  <span className={`court-chip court-${courtTone}`}>
+                    C{match.court}
+                  </span>
+                  {roundInfo.round != null && (
+                    <span>Round {roundInfo.round}</span>
+                  )}
                 </div>
-              )}
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  className="btn"
-                  style={{ flex: 1 }}
-                  onClick={() => setEditOpen(false)}
-                  disabled={busy}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="btn primary"
-                  style={{ flex: 2 }}
-                  onClick={doSaveEditedPlayers}
-                  disabled={busy || hasDupe}
-                >
-                  {busy ? "Saving…" : "Save Pairing"}
-                </button>
-              </div>
-            </Dialog>
+                <div className="ep-pair">{[0, 1].map(slotBtn)}</div>
+                <div className="ep-vs">vs</div>
+                <div className="ep-pair">{[2, 3].map(slotBtn)}</div>
+                {changed && (
+                  <div className="ep-sum" aria-live="polite">
+                    <b>
+                      {lines.length} change{lines.length === 1 ? "" : "s"}
+                    </b>
+                    {lines.map((l) => (
+                      <div key={l}>{l}</div>
+                    ))}
+                  </div>
+                )}
+                {brought.length > 0 && (
+                  <div className="ep-info">
+                    {brought
+                      .map(
+                        (id) =>
+                          `${nameOf(id)} is also playing in game #${elsewhere.get(id).match_index} (C${elsewhere.get(id).court}) this round.`,
+                      )
+                      .join(" ")}{" "}
+                    Edit {brought.length === 1 ? "that game" : "those games"}{" "}
+                    next.
+                  </div>
+                )}
+                <div className="ep-acts">
+                  <button
+                    className="btn"
+                    style={{ flex: 1 }}
+                    onClick={closeEdit}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="btn primary"
+                    style={{ flex: 2 }}
+                    onClick={doSaveEditedPlayers}
+                    disabled={busy || !changed}
+                  >
+                    {busy
+                      ? "Saving…"
+                      : changed
+                        ? "Save changes"
+                        : "No changes yet"}
+                  </button>
+                </div>
+              </Dialog>
+              <PlayerPicker
+                open={pickSlot !== null}
+                title="Who plays here?"
+                subtitle={
+                  pickSlot !== null
+                    ? `Replaces ${nameOf(editPlayers[pickSlot])} in game #${match.match_index}`
+                    : ""
+                }
+                groups={pickSlot !== null ? pickerGroups(pickSlot) : []}
+                onPick={(id) => {
+                  setEditPlayers((cur) => applyPick(cur, pickSlot, id));
+                  setPickSlot(null);
+                }}
+                onClose={() => setPickSlot(null)}
+              />
+            </>
           );
         })()}
     </>
