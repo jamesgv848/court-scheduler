@@ -8,6 +8,7 @@ import {
   deleteMatchById,
 } from "../api/supabase-actions";
 import { parseScore } from "../utils/pairGames";
+import useNotice from "../hooks/useNotice";
 
 // ── StarRating component ──────────────────────────────────────────────────────
 // Used in both the winner dialog (during recording) and inline on the card footer
@@ -186,6 +187,7 @@ function validateMatchScore(scoreText, format = "21") {
 
 export default function MatchCard({ match, playersMap, onChange }) {
   const [busy, setBusy] = useState(false);
+  const { notify, noticeModal } = useNotice();
 
   const [scoreFormat, setScoreFormat] = useState(loadSavedFormat); // "15" | "21"
   const [pick, setPick] = useState(null); // { w, l } chosen in the sheet
@@ -266,7 +268,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
     if (!pendingTeam || !pick) return;
     const err = validateMatchScore(scoreText, scoreFormat);
     if (err) {
-      alert(err);
+      notify("warning", "Check the score", err);
       return;
     }
     setBusy(true);
@@ -290,7 +292,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
     } catch {
-      alert("Failed to record winner");
+      notify("error", "Could not record winner", "Please try again.");
     } finally {
       setBusy(false);
     }
@@ -305,7 +307,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       if (error) throw error;
       onChange?.();
     } catch {
-      alert("Failed to update rating");
+      notify("error", "Could not update rating", "Please try again.");
     } finally {
       setBusy(false);
     }
@@ -325,7 +327,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
     } catch {
-      alert("Failed to undo");
+      notify("error", "Could not undo", "Please try again.");
     } finally {
       setBusy(false);
     }
@@ -341,7 +343,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
     } catch {
-      alert("Failed to delete match");
+      notify("error", "Could not delete match", "Please try again.");
     } finally {
       setBusy(false);
     }
@@ -356,7 +358,11 @@ export default function MatchCard({ match, playersMap, onChange }) {
   async function doSaveEditedPlayers() {
     const unique = new Set(editPlayers.filter(Boolean));
     if (unique.size !== 4) {
-      alert("Each player must be unique.");
+      notify(
+        "warning",
+        "Each player must be unique",
+        "Pick four different players.",
+      );
       return;
     }
     setBusy(true);
@@ -367,7 +373,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
       onChange?.();
       window.dispatchEvent(new Event("scores-changed"));
     } catch {
-      alert("Failed to update players");
+      notify("error", "Could not update players", "Please try again.");
     } finally {
       setBusy(false);
     }
@@ -410,6 +416,7 @@ export default function MatchCard({ match, playersMap, onChange }) {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <>
+      {noticeModal}
       <div className={`match-card${hasWinner ? " match-completed" : ""}`}>
         {/* Top row: #game, court chip, actions */}
         <div className="match-top-row">
