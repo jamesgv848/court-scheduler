@@ -7,6 +7,7 @@ import {
   updateMatchRating,
   deleteMatchById,
 } from "../api/supabase-actions";
+import { parseScore } from "../utils/pairGames";
 
 // ── StarRating component ──────────────────────────────────────────────────────
 // Used in both the winner dialog (during recording) and inline on the card footer
@@ -218,6 +219,12 @@ export default function MatchCard({ match, playersMap, onChange }) {
 
   const nameOf = (id) => playersMap?.[id] || id;
 
+  // Points per team, from score_text (stored winner first, e.g. "15-6")
+  const score = hasWinner ? parseScore(match.score_text) : null;
+  const pointsA = score ? (teamAWins ? score.w : score.l) : null;
+  const pointsB = score ? (teamBWins ? score.w : score.l) : null;
+  const courtTone = ((Number(match.court) || 1) - 1) % 3;
+
   // ── Record winner ─────────────────────────────────────────────────────────
   // Score sheet state, derived from the chosen chip (winner first, e.g. "15-11")
   const scoreText = pick ? `${pick.w}-${pick.l}` : "";
@@ -404,159 +411,118 @@ export default function MatchCard({ match, playersMap, onChange }) {
   return (
     <>
       <div className={`match-card${hasWinner ? " match-completed" : ""}`}>
-        {/* Top row */}
+        {/* Top row: #game, court chip, actions */}
         <div className="match-top-row">
-          <span className="match-game-label">Game #{match.match_index}</span>
-          <span className="badge yellow">Court {match.court}</span>
+          <span className="match-game-label">#{match.match_index}</span>
+          <span className={`court-chip court-${courtTone}`}>
+            C{match.court}
+          </span>
+          <div className="footer-actions">
+            {hasWinner ? (
+              <button
+                className="footer-icon-btn sm"
+                title="Clear result"
+                aria-label="Clear result"
+                onClick={() => setUndoOpen(true)}
+                disabled={busy}
+              >
+                ↩
+              </button>
+            ) : (
+              <>
+                <button
+                  className="footer-icon-btn sm"
+                  title="Edit players"
+                  aria-label="Edit players"
+                  onClick={openEdit}
+                  disabled={busy}
+                >
+                  ✏️
+                </button>
+                <button
+                  className="footer-icon-btn sm danger"
+                  title="Remove game"
+                  aria-label="Remove game"
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={busy}
+                >
+                  🗑
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        {/* Teams */}
+        {/* Teams — a finished game shows each team's points on its own row */}
         <div className="teams-column">
           <button
             className={`team-block${teamAWins ? " team-winner" : ""}${hasWinner && !teamAWins ? " team-lost" : ""}`}
             onClick={() => openWinnerConfirm(teamA)}
+            aria-label={`${nameOf(teamA[0])} and ${nameOf(teamA[1])}${hasWinner ? (teamAWins ? ", won" : ", lost") : ", tap if they won"}`}
             type="button"
           >
-            <div className="team-label">A</div>
             <div className="team-names">
               <div className="team-name-main">{nameOf(teamA[0])}</div>
               <div className="team-name-sub">{nameOf(teamA[1])}</div>
             </div>
-            {teamAWins && <span className="trophy">🏆</span>}
-            {!hasWinner && <span className="tap-hint">tap</span>}
+            {teamAWins && (
+              <span className="trophy" aria-hidden="true">
+                🏆
+              </span>
+            )}
+            {pointsA != null && <span className="team-points">{pointsA}</span>}
           </button>
 
           <div className="vs-divider">
-            <div className="vs-line" />
             <span className="vs">vs</span>
-            <div className="vs-line" />
           </div>
 
           <button
             className={`team-block${teamBWins ? " team-winner" : ""}${hasWinner && !teamBWins ? " team-lost" : ""}`}
             onClick={() => openWinnerConfirm(teamB)}
+            aria-label={`${nameOf(teamB[0])} and ${nameOf(teamB[1])}${hasWinner ? (teamBWins ? ", won" : ", lost") : ", tap if they won"}`}
             type="button"
           >
-            <div className="team-label team-label-b">B</div>
             <div className="team-names">
               <div className="team-name-main">{nameOf(teamB[0])}</div>
               <div className="team-name-sub">{nameOf(teamB[1])}</div>
             </div>
-            {teamBWins && <span className="trophy">🏆</span>}
-            {!hasWinner && <span className="tap-hint">tap</span>}
+            {teamBWins && (
+              <span className="trophy" aria-hidden="true">
+                🏆
+              </span>
+            )}
+            {pointsB != null && <span className="team-points">{pointsB}</span>}
           </button>
         </div>
 
-        {/* ── Footer — two-row layout on completed cards ── */}
-        <div
-          className="match-footer"
-          style={{ flexDirection: "column", alignItems: "stretch", gap: 0 }}
-        >
-          {/* Row 1: status + score + undo/edit/delete */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <div className="footer-left">
-              {hasWinner ? (
-                <>
-                  <span className="footer-status done">✓</span>
-                  {match.score_text && (
-                    <span className="score-display">{match.score_text}</span>
-                  )}
-                </>
-              ) : (
-                <span className="footer-status pending">⏳</span>
-              )}
-            </div>
-            <div className="footer-actions">
-              {hasWinner ? (
-                <button
-                  className="footer-icon-btn"
-                  title="Clear result"
-                  onClick={() => setUndoOpen(true)}
-                  disabled={busy}
-                >
-                  ↩
-                </button>
-              ) : (
-                <>
-                  <button
-                    className="footer-icon-btn"
-                    title="Edit players"
-                    onClick={openEdit}
-                    disabled={busy}
-                  >
-                    ✏️
-                  </button>
-                  <button
-                    className="footer-icon-btn danger"
-                    title="Remove game"
-                    onClick={() => setDeleteOpen(true)}
-                    disabled={busy}
-                  >
-                    🗑
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Row 2: star rating — only on completed cards */}
-          {hasWinner && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                paddingTop: 6,
-                borderTop: "1px solid var(--border)",
-                marginTop: 6,
-              }}
-            >
-              <StarRating
-                value={currentRating}
-                onChange={handleInlineRating}
-                size="sm"
+        {/* Rating — finished games only */}
+        {hasWinner && (
+          <div className="match-rating-row">
+            <StarRating
+              value={currentRating}
+              onChange={handleInlineRating}
+              size="sm"
+              disabled={busy}
+            />
+            {currentRating && (
+              <button
+                type="button"
+                className="rating-clear"
+                onClick={() => handleInlineRating(null)}
                 disabled={busy}
-              />
-              {currentRating && (
-                <button
-                  type="button"
-                  onClick={() => handleInlineRating(null)}
-                  disabled={busy}
-                  title="Clear rating"
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: "0 2px",
-                    cursor: "pointer",
-                    fontSize: 12,
-                    color: "var(--muted2)",
-                    lineHeight: 1,
-                    marginLeft: 2,
-                  }}
-                >
-                  ✕
-                </button>
-              )}
-              {!currentRating && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: "var(--muted2)",
-                    marginLeft: 2,
-                  }}
-                >
-                  Rate game
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+                title="Clear rating"
+                aria-label="Clear rating"
+              >
+                ✕
+              </button>
+            )}
+            {/* Score text that is not a simple 15-6 (e.g. several sets) */}
+            {match.score_text && !score && (
+              <span className="score-display">{match.score_text}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── Winner sheet (bottom sheet, score is mandatory) ── */}
