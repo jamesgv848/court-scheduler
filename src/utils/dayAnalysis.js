@@ -12,15 +12,19 @@ const INSTRUCTIONS = `You are an expert badminton doubles analyst. Below are (1)
 
 How to read the data:
 - "teamA" / "teamB" are the two pairs of a game. "winner" is "A" or "B". "score" is winner-first, so "21-15" means the winning team scored 21. "margin" is the winner's points minus the loser's. A game may have no score (only a winner).
-- "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts).
+- "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts). "pre3mA" / "pre3mB" is the same average using each player's last-3-months win% (players with under 5 matches in those 3 months are left out; null if nobody counts). The strength tiers in the stats below use the 3-month figure when it differs from all-time by 5 points or more, so check both.
 - Courts can change during the day, so a round may have 1 or 2 games.
 
 Please report, with short tables and a summary of 5 lines at the top:
 1) SCHEDULE QUALITY: Were games and rests spread fairly (allow for people who arrived late, shown by their first round)? Any long rests or long runs of games in a row? Which teammate or opponent pairs repeated too often, and which pairs never met?
 2) FOLLOWING THE RULES: Did the schedule balance STRONG with WEAK/BALANCED players and avoid two STRONG against two WEAK? Were the extra rules given below (if any) respected? List each breach with the round.
-3) OUTCOME VS EXPECTATION: Using preA/preB and the pairing history, which games should have been close and which were? Did a bigger preA/preB gap go with bigger margins? List the biggest upsets and the most one-sided games.
+3) OUTCOME VS EXPECTATION: Using preA/preB, pre3mA/pre3mB and the pairing history, which games should have been close and which were? Did a bigger gap go with bigger margins, and which of the two figures predicted the results better? List the biggest upsets (say which figure they are upsets by) and the most one-sided games.
 4) PLAYERS VS THEIR OWN BASELINE: Compare each player's win% today with their all-time and last-3-months win%. Who did clearly better or worse than usual? Check partner effects (did one partner lift or sink them?) and the first half versus the second half of the day. Flag every conclusion that rests on fewer than 8 games as weak evidence; do not call anyone "bad" from one day.
-5) IMPROVEMENTS: Concrete changes to the scheduling prompt or its rules for the next time (wording, extra constraints, what stats to add), each tied to something you saw above.`;
+5) IMPROVEMENTS: Concrete changes to the scheduling prompt or its rules for the next time (wording, extra constraints, what stats to add). Give 4 to 6 options, not decisions. For each: what you saw (rounds and numbers), the proposed wording, and the trade-off.
+
+Quality checks before you answer:
+- Every count (games, wins, losses, rests) must add up and agree everywhere in the report. Recompute from the data; do not state a total for "all players" without checking each player.
+- Every finding and every piece of advice must name the rounds and numbers behind it. No generic coaching about technique; where the data cannot show the cause, call it something to test.`;
 
 function sideOf(m) {
   const p = m.player_ids || [];
@@ -55,8 +59,10 @@ const HTML_FORMAT = `OUTPUT FORMAT
 - Output format: Render this report as a live, interactive HTML preview or Canvas that opens directly in the chat, OR export it as a downloadable .html file that can be double-clicked to open in a browser. Do NOT output raw HTML inside a Markdown code block and do NOT paste HTML text in the chat. If you can do neither, reply only with: "I cannot render HTML here."
 - The page is self-contained: all CSS inside a <style> tag, no external fonts, scripts, images or CDN links. Small inline SVG or CSS bars are fine.
 - Mobile first (about 380px wide): 16px text, content centred with max-width 720px, light background with dark text, no sideways page scroll (wrap tables in a container with overflow-x:auto).
-- Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" list.
+- Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" section with the options.
+- Keep the first screens short: Summary, then the focus section(s) and the group view. Put secondary detail (per-player bars for everyone, partner and opponent tables for non-focus players, game-by-game gap tables) inside <details><summary> sections that are closed by default.
 - Colour vision: never use red and green together to mean bad and good. Use blue and orange, and always add words or arrows (for example "▲ better than usual", "▼ worse than usual").
+- Colours must mean the same thing everywhere in the report: blue = win or better than baseline, orange = loss or worse than baseline, grey = neutral or the baseline itself. Add a one-line legend under the title.
 - Use the numbers exactly as given in the data. Do not invent figures.`;
 
 const TEXT_FORMAT = `OUTPUT FORMAT
@@ -159,10 +165,14 @@ function focusDataText(id, recs, lastRoundNo, nameOf, stats, bl) {
       won ? h.w++ : h.l++;
     }
     const pre = onA ? [g.preA, g.preB] : [g.preB, g.preA];
+    const pre3 = onA ? [g.pre3mA, g.pre3mB] : [g.pre3mB, g.pre3mA];
     const preTxt =
-      pre[0] !== null && pre[1] !== null
+      (pre[0] !== null && pre[1] !== null
         ? `; pre-date team win% ${pre[0]} vs ${pre[1]}`
-        : "";
+        : "") +
+      (pre3[0] !== null && pre3[1] !== null
+        ? `; last-3-months team win% ${pre3[0]} vs ${pre3[1]}`
+        : "");
     const res =
       won === null
         ? "pending"
@@ -260,6 +270,15 @@ export function buildDayAnalysisText({
     if (known.length === 0) return null;
     return Math.round(known.reduce((s, b) => s + b.p, 0) / known.length);
   };
+  // Same idea with last-3-months win% (needs 5 matches in those months)
+  const recentBase = baselines([], recentData).recent;
+  const teamPre3m = (ids) => {
+    const known = ids
+      .map((id) => recentBase[nameOf(id).toLowerCase()])
+      .filter((b) => b && b.m >= 5);
+    if (known.length === 0) return null;
+    return Math.round(known.reduce((s, b) => s + b.p, 0) / known.length);
+  };
 
   // ── per-player and per-pair tallies ──
   const players = new Map(); // id -> stats
@@ -352,6 +371,8 @@ export function buildDayAnalysisText({
       }
       g.preA = teamPre(A);
       g.preB = teamPre(B);
+      g.pre3mA = teamPre3m(A);
+      g.pre3mB = teamPre3m(B);
       if (side) {
         g.winner = side;
         if (m.score_text) g.score = String(m.score_text).replace(/\s+/g, "");
@@ -371,6 +392,8 @@ export function buildDayAnalysisText({
           margin,
           preA: g.preA,
           preB: g.preB,
+          pre3mA: g.pre3mA,
+          pre3mB: g.pre3mB,
         });
       }
     });
