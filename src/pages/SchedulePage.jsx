@@ -61,6 +61,24 @@ async function copyTextLater(textPromise) {
   await navigator.clipboard.writeText(await textPromise);
 }
 
+// Chat apps (ChatGPT, Gemini and others) cut a pasted message at about this
+// many characters. The panel warns a little before it, and offers the text as
+// a file to attach instead.
+const PASTE_LIMIT = 20000;
+const PASTE_WARN_FROM = 19000;
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function SchedulePage() {
   const [players, setPlayers] = useState([]);
   const [available, setAvailable] = useState([]);
@@ -103,6 +121,10 @@ export default function SchedulePage() {
   const [focusQuestion, setFocusQuestion] = useState("");
   const [htmlReport, setHtmlReport] = useState(true);
   const [copying, setCopying] = useState(false);
+  // Stats from before the date, fetched once per date while the panel is open
+  // so the prompt length can be shown live as the options change
+  const [analysisData, setAnalysisData] = useState(null);
+  const [analysisDataError, setAnalysisDataError] = useState("");
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -309,52 +331,6 @@ export default function SchedulePage() {
     );
   }
 
-  // Copy the date's games, results and scores for GPT, with the stats as they
-  // stood before the date (the same blocks the Import prompt uses).
-  async function copyForAnalysis() {
-    if (savedMatches.length === 0) return;
-    setCopying(true);
-    try {
-      const before = shiftIso(date, { days: -1 });
-      const recentFrom = shiftIso(before, { months: -3 });
-      const names = dayPlayers.map((id) => playersMap[id]).filter(Boolean);
-      const build = (async () => {
-        const [pair, overall, recent] = await Promise.all([
-          fetchPairingStatsRecorded(null, before),
-          fetchPlayerTotalsForRange(null, before),
-          fetchPlayerTotalsForRange(recentFrom, before),
-        ]);
-        const err = pair.error || overall.error || recent.error;
-        if (err) throw err;
-        return buildDayAnalysisText({
-          date,
-          matches: savedMatches,
-          nameOf: (id) => playersMap[id] || "?",
-          strengthText: buildStrengthText(overall.data, recent.data, names),
-          pairingText: buildPairingStatsText(pair.data, names),
-          overallData: overall.data,
-          recentData: recent.data,
-          pairingData: pair.data,
-          extraRules,
-          focusIds,
-          focusQuestion,
-          htmlReport,
-        });
-      })();
-      await copyTextLater(build);
-      notify(
-        "success",
-        "Copied for GPT",
-        `${savedMatches.length} games (${doneGames} with results) and the stats before ${date}. Paste it into GPT.`,
-      );
-    } catch (err) {
-      console.error("copyForAnalysis", err);
-      notify("error", "Could not copy", err?.message || String(err));
-    } finally {
-      setCopying(false);
-    }
-  }
-
   // ── Actions ──────────────────────────────────────
   async function _doGenerate() {
     const courts = parsePositiveInt(courtsInput, 1);
@@ -525,6 +501,113 @@ export default function SchedulePage() {
     return [...ids];
   }, [savedMatches]);
   const hasGames = savedMatches.length > 0;
+
+  // ── Copy / download the date for GPT analysis ────
+  // The stats before the date do not change while the panel is open, so they
+  // are fetched once per date; the prompt itself is rebuilt as options change.
+  useEffect(() => {
+    if (!analysisOpen || !hasGames || !date) return undefined;
+    let cancelled = false;
+    setAnalysisData(null);
+    setAnalysisDataError("");
+    (async () => {
+      try {
+        const before = shiftIso(date, { days: -1 });
+        const recentFrom = shiftIso(before, { months: -3 });
+        const [pair, overall, recent] = await Promise.all([
+          fetchPairingStatsRecorded(null, before),
+          fetchPlayerTotalsForRange(null, before),
+          fetchPlayerTotalsForRange(recentFrom, before),
+        ]);
+        const err = pair.error || overall.error || recent.error;
+        if (err) throw err;
+        if (!cancelled)
+          setAnalysisData({
+            date,
+            pair: pair.data,
+            overall: overall.data,
+            recent: recent.data,
+          });
+      } catch (err) {
+        console.error("analysis data", err);
+        if (!cancelled) setAnalysisDataError(err?.message || String(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisOpen, hasGames, date]);
+
+  const analysisText = useMemo(() => {
+    if (!analysisOpen || !hasGames || analysisData?.date !== date) return "";
+    const names = dayPlayers.map((id) => playersMap[id]).filter(Boolean);
+    return buildDayAnalysisText({
+      date,
+      matches: savedMatches,
+      nameOf: (id) => playersMap[id] || "?",
+      strengthText: buildStrengthText(
+        analysisData.overall,
+        analysisData.recent,
+        names,
+      ),
+      pairingText: buildPairingStatsText(analysisData.pair, names),
+      overallData: analysisData.overall,
+      recentData: analysisData.recent,
+      pairingData: analysisData.pair,
+      extraRules,
+      focusIds,
+      focusQuestion,
+      htmlReport,
+    });
+    // playersMap is rebuilt each render from `players`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    analysisOpen,
+    hasGames,
+    analysisData,
+    date,
+    savedMatches,
+    dayPlayers,
+    players,
+    extraRules,
+    focusIds,
+    focusQuestion,
+    htmlReport,
+  ]);
+  const analysisLength = analysisText.length;
+  const analysisTooLong = analysisLength >= PASTE_WARN_FROM;
+
+  async function copyForAnalysis() {
+    if (!analysisText) return;
+    setCopying(true);
+    try {
+      await copyTextLater(Promise.resolve(analysisText));
+      notify(
+        "success",
+        "Copied for GPT",
+        `${savedMatches.length} games (${doneGames} with results) and the stats before ${date}, ${analysisLength.toLocaleString("en-GB")} characters. ${
+          analysisTooLong
+            ? "Long text: if the chat app cuts it, use Download and attach the file."
+            : "Paste it into GPT."
+        }`,
+      );
+    } catch (err) {
+      console.error("copyForAnalysis", err);
+      notify("error", "Could not copy", err?.message || String(err));
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  function downloadForAnalysis() {
+    if (!analysisText) return;
+    downloadTextFile(`badminton-analysis-${date}.txt`, analysisText);
+    notify(
+      "success",
+      "Downloaded",
+      `badminton-analysis-${date}.txt. Attach it in the chat app and ask it to follow the instructions in the file.`,
+    );
+  }
   const sortedMatches = useMemo(
     () => [...savedMatches].sort((a, b) => a.match_index - b.match_index),
     [savedMatches],
@@ -726,14 +809,52 @@ export default function SchedulePage() {
                 Copies this date&apos;s games, results and scores, the stats
                 from before the date, and instructions for GPT.
               </div>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={copyForAnalysis}
-                disabled={copying}
+              <div
+                className={`analysis-length${analysisTooLong ? " long" : ""}`}
+                role="status"
               >
-                {copying ? "Copying…" : "Copy for GPT analysis"}
-              </button>
+                {analysisDataError ? (
+                  <span>Could not load the stats: {analysisDataError}</span>
+                ) : !analysisText ? (
+                  <span>Preparing the stats…</span>
+                ) : (
+                  <>
+                    <span className="analysis-length-count">
+                      {analysisLength.toLocaleString("en-GB")} characters
+                    </span>
+                    {analysisTooLong && (
+                      <span>
+                        {" "}
+                        {analysisLength > PASTE_LIMIT
+                          ? "Over the limit."
+                          : "Close to the limit."}{" "}
+                        Chat apps often cut a pasted message at about{" "}
+                        {PASTE_LIMIT.toLocaleString("en-GB")} characters. Use
+                        Download and attach the file instead, or untick the HTML
+                        report.
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="analysis-actions">
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={copyForAnalysis}
+                  disabled={copying || !analysisText}
+                >
+                  {copying ? "Copying…" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={downloadForAnalysis}
+                  disabled={!analysisText}
+                >
+                  Download
+                </button>
+              </div>
             </div>
           )}
 
