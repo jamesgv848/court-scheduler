@@ -13,6 +13,7 @@ const INSTRUCTIONS = `You are an expert badminton doubles analyst. Below are (1)
 How to read the data:
 - "teamA" / "teamB" are the two pairs of a game. "winner" is "A" or "B". "score" is winner-first, so "21-15" means the winning team scored 21. "margin" is the winner's points minus the loser's. A game may have no score (only a winner).
 - "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts). "pre3mA" / "pre3mB" is the same average using each player's last-3-months win% (players with under 5 matches in those 3 months are left out; null if nobody counts). The strength tiers in the stats below use the 3-month figure when it differs from all-time by 5 points or more, so check both.
+- "rating" (only on some games) is the players' own rating of how the game felt, 1 to 5: 1 = an easy win where the other side offered little resistance, 5 = well fought and intense. A game without it was simply not rated. Use it only as extra context and never let it override the score.
 - Courts can change during the day, so a round may have 1 or 2 games.
 - In the per-player totals, "rests" only counts rounds after a player's first game. Rounds before it are late arrival, not rests, and are listed separately. The rest rounds are named, so use those and do not work them out yourself.
 
@@ -20,8 +21,8 @@ Please report, with short tables and a summary of 5 lines at the top:
 1) SCHEDULE QUALITY: Were games and rests spread fairly (allow for people who arrived late, shown by their first round)? Any long rests or long runs of games in a row? Which teammate or opponent pairs repeated too often, and which pairs never met?
 2) FOLLOWING THE RULES: Did the schedule balance STRONG with WEAK/BALANCED players and avoid two STRONG against two WEAK? Were the extra rules given below (if any) respected? List each breach with the round.
 3) OUTCOME VS EXPECTATION: Using preA/preB, pre3mA/pre3mB and the pairing history, which games should have been close and which were? Did a bigger gap go with bigger margins, and which of the two figures predicted the results better? List the biggest upsets (say which figure they are upsets by) and the most one-sided games.
-4) PLAYERS VS THEIR OWN BASELINE: Compare each player's win% today with their all-time and last-3-months win%. Who did clearly better or worse than usual? Check partner effects (did one partner lift or sink them?) and the first half versus the second half of the day. Flag every conclusion that rests on fewer than 8 games as weak evidence; do not call anyone "bad" from one day.
-5) IMPROVEMENTS: Concrete changes to the scheduling prompt or its rules for the next time (wording, extra constraints, what stats to add). Give 4 to 6 options, not decisions. For each: what you saw (rounds and numbers), the proposed wording, and the trade-off.
+4) PLAYERS VS THEIR OWN BASELINE: Compare each player's win% today with their all-time and last-3-months win%. Who did clearly better or worse than usual? Check partner effects (did one partner lift or sink them?) and the first half versus the second half of the day. Flag every conclusion that rests on fewer than 8 games as weak evidence; do not call anyone "bad" from one day. Call a player or figure better (▲) or worse (▼) than their baseline only when it is 5 or more percentage points away; within 5 points say "about usual" (≈).
+5) IMPROVEMENTS: Concrete changes to the scheduling prompt or its rules for the next time (wording, extra constraints, what stats to add). Give 4 to 6 options, not decisions. For each: what you saw (rounds and numbers), the proposed wording, and the trade-off. Stay within what the scheduling prompt can change: who plays whom, with whom, and when. Do not propose breaks, fatigue, fitness or technique changes here. Zero rests is normal when everyone plays every round (for example 8 players on 2 courts).
 
 Quality checks before you answer:
 - Every count (games, wins, losses, rests) must add up and agree everywhere in the report. Recompute from the data; do not state a total for "all players" without checking each player.
@@ -63,7 +64,7 @@ const HTML_FORMAT = `OUTPUT FORMAT
 - Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" section with the options.
 - Keep the first screens short: Summary, then the focus section(s) and the group view. Put secondary detail (per-player bars for everyone, partner and opponent tables for non-focus players, game-by-game gap tables) inside <details><summary> sections that are closed by default.
 - Colour vision: never use red and green together to mean bad and good. Use blue and orange, and always add words or arrows (for example "▲ better than usual", "▼ worse than usual").
-- Colours must mean the same thing everywhere in the report: blue = win or better than baseline, orange = loss or worse than baseline, grey = neutral or the baseline itself. Blue and orange are used only for better and worse (or win and loss). Callout boxes for plain information, key findings and "weak evidence" warnings are grey. Add a one-line legend under the title.
+- Colours must mean the same thing everywhere in the report: blue = win or better than baseline, orange = loss or worse than baseline, grey = neutral or the baseline itself. Blue and orange are used only for better and worse (or win and loss); a difference under 5 points is grey with "≈". Callout boxes for plain information, key findings and "weak evidence" warnings are grey. Add a one-line legend under the title.
 - Use the numbers exactly as given in the data. Do not invent figures.`;
 
 const TEXT_FORMAT = `OUTPUT FORMAT
@@ -102,6 +103,9 @@ function focusInstructions(ids, question, nameOf) {
 }
 
 const roundList = (rs) => rs.map((r) => `R${r}`).join(", ");
+// games named with their court, so two games in one round stay apart
+const gameList = (gs) =>
+  gs.map((g) => `R${g.round} C${g.court ?? "?"}`).join(", ");
 
 // How often the team with the higher pre-date average won, and whether a
 // bigger gap went with a bigger margin. Decided games only.
@@ -116,10 +120,11 @@ function predictionText(recs) {
     const xs = [];
     const ys = [];
     rows.forEach((r) => {
-      if (r[a] === r[b]) level.push(r.round);
+      if (r[a] === r[b]) level.push(r);
       else {
         const fav = r[a] > r[b] ? "A" : "B";
-        (fav === r.side ? won : lost).push(r.round);
+        if (fav === r.side) won.push(r);
+        else lost.push(r);
       }
       if (r.margin !== null) {
         xs.push(Math.abs(r[a] - r[b]));
@@ -144,8 +149,8 @@ function predictionText(recs) {
     if (rows.length === 0) return "no figures available";
     return (
       `favourite won ${won.length} of ${clear} games with a clear favourite` +
-      (lost.length ? ` (favourite lost: ${roundList(lost)})` : "") +
-      (level.length ? `; level figures: ${roundList(level)}` : "") +
+      (lost.length ? ` (favourite lost: ${gameList(lost)})` : "") +
+      (level.length ? `; level figures: ${gameList(level)}` : "") +
       (corr !== null
         ? `; gap vs margin correlation ${corr.toFixed(2)} over ${xs.length} games`
         : "")
