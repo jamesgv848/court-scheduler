@@ -52,9 +52,8 @@ function phases(entries) {
 }
 
 const HTML_FORMAT = `OUTPUT FORMAT
-Write the whole report as ONE self-contained HTML page, not plain text:
-- A single file with all CSS inside a <style> tag. No external fonts, scripts, images or CDN links. Small inline SVG or CSS bars are fine.
-- Give the complete HTML in one code block (or as a rendered page or downloadable file if your tool supports that), with at most one sentence outside it.
+- Output format: Render this report as a live, interactive HTML preview or Canvas that opens directly in the chat, OR export it as a downloadable .html file that can be double-clicked to open in a browser. Do NOT output raw HTML inside a Markdown code block and do NOT paste HTML text in the chat. If you can do neither, reply only with: "I cannot render HTML here."
+- The page is self-contained: all CSS inside a <style> tag, no external fonts, scripts, images or CDN links. Small inline SVG or CSS bars are fine.
 - Mobile first (about 380px wide): 16px text, content centred with max-width 720px, light background with dark text, no sideways page scroll (wrap tables in a container with overflow-x:auto).
 - Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" list.
 - Colour vision: never use red and green together to mean bad and good. Use blue and orange, and always add words or arrows (for example "▲ better than usual", "▼ worse than usual").
@@ -480,7 +479,7 @@ export function buildDayAnalysisText({
   if (htmlReport) {
     parts.push(
       "",
-      "Reminder: give the answer as one self-contained HTML page, as described in OUTPUT FORMAT above.",
+      "Reminder: render the report as a live HTML preview/Canvas or a downloadable .html file, as described in OUTPUT FORMAT above. Do NOT output raw HTML in a code block.",
     );
   }
   return parts.join("\n");
