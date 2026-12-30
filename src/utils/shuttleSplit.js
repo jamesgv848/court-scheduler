@@ -89,8 +89,8 @@ export function parseSwish(input) {
   };
 }
 
-// Plain text for the group chat, formatted for WhatsApp (*bold*, ``` monospace block).
-// The list of amounts sits in a monospace block so the amounts line up.
+// Plain text for the group chat, formatted for WhatsApp (*bold*).
+// Amount first, then the name: WhatsApp cannot align columns reliably across phones.
 const wa = (t) => String(t).replace(/[*_~`]/g, "");
 
 export function summaryText({
@@ -120,13 +120,8 @@ export function summaryText({
   }
   const others = rows.filter((r) => !r.isPayer);
   lines.push(`*Pay ${payer}:*`);
-  const nameW = Math.max(0, ...others.map((r) => wa(r.name).length));
-  const amts = others.map((r) => fmtKr(r.share));
-  const amtW = Math.max(0, ...amts.map((a) => a.length));
-  lines.push("```");
-  others.forEach((r, i) => {
-    lines.push(`${wa(r.name).padEnd(nameW)}  ${amts[i].padStart(amtW)}`);
+  others.forEach((r) => {
+    lines.push(`*${fmtKr(r.share)}*  ${wa(r.name)}`);
   });
-  lines.push("```");
   return lines.join("\n");
 }
