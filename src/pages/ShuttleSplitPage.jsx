@@ -18,7 +18,7 @@ import DateField from "../components/DateField";
 import PlayerPicker from "../components/PlayerPicker";
 import { CopyIcon, CheckIcon } from "../components/ButtonIcons";
 import { rollingMonthsRange } from "../utils/dateRanges";
-import { settle, fmtKr, summaryText } from "../utils/shuttleSplit";
+import { settle, fmtKr, summaryText, parseSwish } from "../utils/shuttleSplit";
 
 const OTHER = "__other__";
 
@@ -40,6 +40,8 @@ export default function ShuttleSplitPage() {
   const [lastN, setLastN] = useState("10");
   const [basis, setBasis] = useState("equal"); // "equal" | "games"
   const [payer, setPayer] = useState(null); // {type:"player",id} | {type:"other",name}
+  const [swishStr, setSwishStr] = useState(""); // optional "pay to" Swish number
+  const [swishTouched, setSwishTouched] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [manual, setManual] = useState({}); // id -> true/false (overrides default)
   const [showAll, setShowAll] = useState(false);
@@ -170,6 +172,9 @@ export default function ShuttleSplitPage() {
     [payer, total, basis, picked.map((p) => `${p.id}:${p.games}`).join(",")],
   );
 
+  const swishParsed = parseSwish(swishStr);
+  const swish = swishParsed.ok ? swishParsed.display : "";
+
   const periodLabel = range
     ? `${fmtShort(range.start)} to ${fmtShort(range.end)}`
     : "";
@@ -183,6 +188,7 @@ export default function ShuttleSplitPage() {
       basis,
       periodLabel,
       games: totalGames,
+      swish,
     });
     try {
       await navigator.clipboard.writeText(text);
@@ -456,6 +462,42 @@ export default function ShuttleSplitPage() {
             </button>
           </div>
           <div>
+            <label className="form-label" htmlFor="ss-swish">
+              Swish number to pay <span className="ss-opt">(optional)</span>
+            </label>
+            <input
+              id="ss-swish"
+              className="ss-swish"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              placeholder="07X XXX XX XX"
+              maxLength={20}
+              value={swishStr}
+              onChange={(e) =>
+                setSwishStr(e.target.value.replace(/[^\d+\s\-()]/g, ""))
+              }
+              onBlur={() => {
+                setSwishTouched(true);
+                if (swishParsed.ok) setSwishStr(swishParsed.display);
+              }}
+              aria-invalid={
+                swishTouched && !swishParsed.empty && !swishParsed.ok
+              }
+            />
+            {swishTouched && !swishParsed.empty && !swishParsed.ok ? (
+              <div className="ss-err">
+                Enter a Swedish mobile number, like 076 153 12 34 or +46 76 153
+                12 34. It is left out of the summary until it is valid.
+              </div>
+            ) : (
+              <div className="ss-mut">
+                Any number, not tied to the person who paid. Shown in the
+                summary as "pay to Swish".
+              </div>
+            )}
+          </div>
+          <div>
             <div className="form-label">Split</div>
             <div className="ss-seg" role="group" aria-label="Split basis">
               {[
@@ -510,6 +552,12 @@ export default function ShuttleSplitPage() {
                   <div>
                     <span>Paid by</span>
                     <b>{payerName} (not in the split)</b>
+                  </div>
+                )}
+                {swish && (
+                  <div>
+                    <span>Pay to Swish</span>
+                    <b>{swish}</b>
                   </div>
                 )}
               </div>

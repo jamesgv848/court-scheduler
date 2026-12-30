@@ -51,6 +51,22 @@ export function settle({ total, players, basis, payer }) {
 export const fmtKr = (n) => `${Math.round(n).toLocaleString("en-GB")} kr`;
 
 // Plain-text summary for pasting into the group chat.
+// Swedish mobile number (what Swish uses): 07X XXX XX XX, also typed as +46 7X ... / 0046 ...
+// Returns { empty, ok, display } where display is "076 153 12 34".
+export function parseSwish(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return { empty: true, ok: false, display: "" };
+  let d = raw.replace(/[\s\-().]/g, "");
+  if (d.startsWith("+46")) d = "0" + d.slice(3).replace(/^0/, "");
+  else if (d.startsWith("0046")) d = "0" + d.slice(4).replace(/^0/, "");
+  if (!/^07\d{8}$/.test(d)) return { empty: false, ok: false, display: "" };
+  return {
+    empty: false,
+    ok: true,
+    display: `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`,
+  };
+}
+
 export function summaryText({
   total,
   payerName,
@@ -58,9 +74,11 @@ export function summaryText({
   basis,
   periodLabel,
   games,
+  swish,
 }) {
   const lines = [];
   lines.push(`Shuttles: ${fmtKr(total)}, paid by ${payerName}`);
+  if (swish) lines.push(`Pay to Swish: ${swish}`);
   lines.push(`Period: ${periodLabel}${games ? ` (${games} games)` : ""}`);
   lines.push(
     `Split: ${basis === "games" ? "by games played" : "equally"} between ${rows.length} players`,

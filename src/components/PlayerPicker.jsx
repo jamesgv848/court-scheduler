@@ -15,13 +15,18 @@ export default function PlayerPicker({
   onClose,
 }) {
   const curRef = useRef(null);
+  // onClose is usually an inline function (new every render). Keep it in a ref so the
+  // effect below runs only when the sheet opens/closes: re-running it on every
+  // keystroke refocused the current row and dismissed the keyboard.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
       }
     };
     const prevOverflow = document.body.style.overflow;
@@ -33,7 +38,7 @@ export default function PlayerPicker({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
