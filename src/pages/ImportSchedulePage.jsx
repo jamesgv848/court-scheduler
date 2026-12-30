@@ -1,6 +1,7 @@
 // src/pages/ImportSchedulePage.jsx
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import ConfirmModal from "../components/ConfirmModal";
+import DateField from "../components/DateField";
 import {
   fetchPlayers,
   deleteScheduleForDate,
@@ -272,7 +273,11 @@ export default function ImportSchedulePage() {
   // Import state
   const [date, setDate] = useState(today);
   const [jsonText, setJsonText] = useState("");
-  const [clearFirst, setClearFirst] = useState(true);
+  // Replace the date's games instead of adding after them. Off by default, and
+  // reset whenever the date changes, so existing games are never wiped by chance.
+  const [clearFirst, setClearFirst] = useState(false);
+  // What the chosen date already has: { date, total, recorded }
+  const [dayGames, setDayGames] = useState(null);
   const [message, setMessage] = useState(null);
   const [isError, setIsError] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -299,6 +304,24 @@ export default function ImportSchedulePage() {
   useEffect(() => {
     fetchPlayers().then(({ data }) => setPlayers(data || []));
   }, []);
+
+  const loadDayGames = useCallback(async (d) => {
+    if (!d) return;
+    const { data, error } = await fetchMatchesForDate(d);
+    if (error) return;
+    setDayGames({
+      date: d,
+      total: (data || []).length,
+      recorded: (data || []).filter((m) => m.winner?.length > 0).length,
+    });
+  }, []);
+  useEffect(() => {
+    loadDayGames(date);
+  }, [date, loadDayGames]);
+  // only counts once it belongs to the chosen date
+  const existing = dayGames?.date === date ? dayGames : null;
+  const hasExisting = !!existing && existing.total > 0;
+  const willClear = clearFirst && hasExisting;
 
   function togglePlayer(id) {
     setSelected((prev) =>
@@ -476,15 +499,17 @@ export default function ImportSchedulePage() {
           resting: restingIds,
         };
       });
-      if (clearFirst) await deleteScheduleForDate(date);
+      if (willClear) await deleteScheduleForDate(date);
       await saveScheduleToDb(schedule, date);
       window.dispatchEvent(new Event("scores-changed"));
       setMessage(
-        clearFirst
+        willClear
           ? `✅ Cleared and imported ${schedule.length} matches for ${date}.`
           : `✅ Appended ${schedule.length} matches to ${date}.`,
       );
       setJsonText("");
+      setClearFirst(false);
+      loadDayGames(date);
     } catch (err) {
       setMessage(`❌ ${err.message}`);
       setIsError(true);
@@ -525,21 +550,15 @@ export default function ImportSchedulePage() {
               alignItems: "flex-end",
             }}
           >
-            <div style={{ flex: 1, minWidth: 130 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap">
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => {
-                    setDate(e.target.value);
-                    setPromptReady(false);
-                  }}
-                />
-              </div>
-            </div>
+            <DateField
+              value={date}
+              showScheduled
+              onChange={(d) => {
+                setDate(d);
+                setClearFirst(false);
+                setPromptReady(false);
+              }}
+            />
             <div>
               <label className="form-label">Courts</label>
               <input
@@ -883,26 +902,52 @@ export default function ImportSchedulePage() {
           <span className="card-title">📥 Import Schedule</span>
         </div>
         <div className="card-body">
-          {/* Clear toggle */}
-          <label
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 9,
-              marginBottom: 14,
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={clearFirst}
-              onChange={(e) => setClearFirst(e.target.checked)}
-              style={{ width: 16, height: 16 }}
-            />
-            <span style={{ fontSize: 13, color: "var(--text)" }}>
-              Clear existing schedule for this date before importing
-            </span>
-          </label>
+          {/* What the date has, and replace-or-add */}
+          {hasExisting && (
+            <div
+              style={{
+                marginBottom: 14,
+                padding: "9px 11px",
+                borderRadius: 8,
+                border: "1px solid var(--border)",
+                background: "var(--surface2)",
+                fontSize: 13,
+                color: "var(--text)",
+              }}
+            >
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                {date} already has {existing.total}{" "}
+                {existing.total === 1 ? "game" : "games"}
+                {existing.recorded > 0
+                  ? `, ${existing.recorded} with results`
+                  : ""}
+                .
+              </div>
+              <div style={{ color: "var(--muted)", marginBottom: 8 }}>
+                {willClear
+                  ? `Importing will DELETE these ${existing.total} games${
+                      existing.recorded > 0 ? " and their results" : ""
+                    }, then add the new ones.`
+                  : "Imported games are added after them."}
+              </div>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 9,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={clearFirst}
+                  onChange={(e) => setClearFirst(e.target.checked)}
+                  style={{ width: 16, height: 16 }}
+                />
+                <span>Replace them: clear this date before importing</span>
+              </label>
+            </div>
+          )}
 
           {/* JSON input */}
           <label className="form-label">Schedule JSON (from AI)</label>
@@ -973,9 +1018,13 @@ export default function ImportSchedulePage() {
         open={confirmOpen}
         title="Confirm Import"
         message={
-          clearFirst
-            ? `This will CLEAR the schedule for ${date} and import new matches. Continue?`
-            : `This will APPEND matches to the existing schedule for ${date}. Continue?`
+          willClear
+            ? `This will DELETE the ${existing.total} games${
+                existing.recorded > 0 ? ` and ${existing.recorded} results` : ""
+              } on ${date} and import the new matches. Continue?`
+            : hasExisting
+              ? `This will ADD the matches after the ${existing.total} games already on ${date}. Continue?`
+              : `Import the matches for ${date}. Continue?`
         }
         confirmLabel="Import"
         onCancel={() => setConfirmOpen(false)}

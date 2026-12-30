@@ -490,8 +490,11 @@ export default function SchedulePage() {
       setMatchesPerCourtInput("5");
       setAvailable(dayPlayers);
     } else {
+      // a date without games starts clean: no players carried over from the
+      // date that was open before
       setCourtsInput("1");
       setMatchesPerCourtInput("5");
+      setAvailable([]);
     }
   }, [
     syncTick,
