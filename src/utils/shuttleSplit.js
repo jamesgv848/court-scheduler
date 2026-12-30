@@ -104,7 +104,7 @@ export function summaryText({
 }) {
   const payer = wa(payerName);
   const lines = [];
-  lines.push("🏸 *Shuttle split*");
+  lines.push("🏸 *Split cost*");
   lines.push(`*${fmtKr(total)}* paid by *${payer}*`);
   if (swish) lines.push(`📲 Swish: *${swish}*`);
   if (periodLabel)

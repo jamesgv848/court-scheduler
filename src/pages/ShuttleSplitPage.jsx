@@ -298,7 +298,7 @@ export default function ShuttleSplitPage() {
     <div className="container">
       <div className="card">
         <div className="card-header">
-          <span className="card-title">🏸 Shuttle split</span>
+          <span className="card-title">🏸 Split cost</span>
         </div>
         <div className="card-body ss-body">
           {/* Amount */}
