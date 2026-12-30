@@ -101,6 +101,7 @@ export default function SchedulePage() {
   const [extraRules, setExtraRules] = useState("");
   const [focusIds, setFocusIds] = useState([]);
   const [focusQuestion, setFocusQuestion] = useState("");
+  const [htmlReport, setHtmlReport] = useState(true);
   const [copying, setCopying] = useState(false);
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
@@ -336,6 +337,7 @@ export default function SchedulePage() {
           extraRules,
           focusIds,
           focusQuestion,
+          htmlReport,
         });
       })();
       await copyTextLater(build);
@@ -711,6 +713,14 @@ export default function SchedulePage() {
                 onChange={(e) => setExtraRules(e.target.value)}
                 placeholder="e.g. Nagu and Bikram not together"
               />
+              <label className="analysis-check">
+                <input
+                  type="checkbox"
+                  checked={htmlReport}
+                  onChange={(e) => setHtmlReport(e.target.checked)}
+                />
+                <span>Ask GPT for a formatted HTML report</span>
+              </label>
               <div className="analysis-hint">
                 Copies this date&apos;s games, results and scores, the stats
                 from before the date, and instructions for GPT.

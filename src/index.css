@@ -3235,3 +3235,16 @@ textarea:focus {
   flex-wrap: wrap;
   gap: 6px;
 }
+.analysis-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.analysis-check input {
+  width: 16px;
+  height: 16px;
+}

@@ -51,6 +51,18 @@ function phases(entries) {
     .join("; ");
 }
 
+const HTML_FORMAT = `OUTPUT FORMAT
+Write the whole report as ONE self-contained HTML page, not plain text:
+- A single file with all CSS inside a <style> tag. No external fonts, scripts, images or CDN links. Small inline SVG or CSS bars are fine.
+- Give the complete HTML in one code block (or as a rendered page or downloadable file if your tool supports that), with at most one sentence outside it.
+- Mobile first (about 380px wide): 16px text, content centred with max-width 720px, light background with dark text, no sideways page scroll (wrap tables in a container with overflow-x:auto).
+- Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" list.
+- Colour vision: never use red and green together to mean bad and good. Use blue and orange, and always add words or arrows (for example "▲ better than usual", "▼ worse than usual").
+- Use the numbers exactly as given in the data. Do not invent figures.`;
+
+const TEXT_FORMAT = `OUTPUT FORMAT
+Write the report in clear Markdown with short tables and a 5-line summary at the top.`;
+
 const NOTE_SMALL = "Treat anything on fewer than 8 games as weak evidence.";
 
 function focusInstructions(ids, question, nameOf) {
@@ -226,6 +238,7 @@ export function buildDayAnalysisText({
   recentData = [],
   focusIds = [],
   focusQuestion = "",
+  htmlReport = true,
 }) {
   const list = matches || [];
   const entries = Object.entries(groupRounds(list)).sort(
@@ -427,6 +440,7 @@ export function buildDayAnalysisText({
       extraRules.trim(),
     );
   }
+  parts.push("", htmlReport ? HTML_FORMAT : TEXT_FORMAT);
   parts.push(
     "",
     "STATS THE SCHEDULE WAS BUILT ON (history before this date)",
@@ -462,6 +476,12 @@ export function buildDayAnalysisText({
     if (focus.length > 1) {
       parts.push("", betweenText(focus, recs, nameOf));
     }
+  }
+  if (htmlReport) {
+    parts.push(
+      "",
+      "Reminder: give the answer as one self-contained HTML page, as described in OUTPUT FORMAT above.",
+    );
   }
   return parts.join("\n");
 }
