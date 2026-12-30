@@ -24,6 +24,7 @@ import {
   SpinnerIcon,
 } from "../components/ButtonIcons";
 import DateField from "../components/DateField";
+import { rollingMonthsRange } from "../utils/dateRanges";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -73,34 +74,11 @@ function fmtDateShort(d) {
 const THIS_YEAR = new Date().getFullYear();
 const LAST_YEAR = THIS_YEAR - 1;
 
-// Local calendar date as YYYY-MM-DD (not UTC, so Stockholm evenings stay correct)
-function toLocalISO(d) {
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-// Rolling window ending today and starting n months earlier (e.g. 28 Nov ->
-// 28 Dec for 1 month). A day that does not exist in the earlier month (31 Mar
-// minus 1 month) is clamped to that month's last day. Evaluated when the
-// filter is applied, so the window moves forward day by day.
+// Rolling window ending today, n months back (see utils/dateRanges.js)
 function rollingMonthsFilter(n) {
-  const today = new Date();
-  const first = new Date(today.getFullYear(), today.getMonth() - n, 1);
-  const lastDay = new Date(
-    first.getFullYear(),
-    first.getMonth() + 1,
-    0,
-  ).getDate();
-  const start = new Date(
-    first.getFullYear(),
-    first.getMonth(),
-    Math.min(today.getDate(), lastDay),
-  );
   return {
     type: "range",
-    start: toLocalISO(start),
-    end: toLocalISO(today),
+    ...rollingMonthsRange(n),
     label: `Last ${n} ${n === 1 ? "month" : "months"}`,
   };
 }
