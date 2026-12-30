@@ -2,6 +2,11 @@
 // - No historical lookups
 // - Maximizes variety within the day
 // - Fair rest rotation when odd players
+// - Can continue a day that already has games (existingMatches): games played,
+//   teammates, opponents and the last rounds played are counted first, so the
+//   people with the fewest games today play first and rest goes to those with most
+
+import { roundEntries } from "./rounds.js";
 
 const MAX_CONSECUTIVE_PLAYS = 2;
 
@@ -35,6 +40,9 @@ export function generateSchedule({
   players,
   courts = 1,
   matchesPerCourt = 5,
+  existingMatches = [],
+  startRound = 1,
+  startIndex = 1,
 } = {}) {
   if (!Array.isArray(players) || players.length < 4) return [];
 
@@ -56,7 +64,50 @@ export function generateSchedule({
   const teammateUsage = new Map();
   const opponentUsage = new Map();
 
-  let matchIndex = 1;
+  // Count what the date already has (saved games: { player_ids, ... })
+  const addUsage = ([a, b, c, d]) => {
+    [
+      [a, b],
+      [c, d],
+    ].forEach(([x, y]) =>
+      teammateUsage.set(
+        pairKey(x, y),
+        (teammateUsage.get(pairKey(x, y)) || 0) + 1,
+      ),
+    );
+    [
+      [a, c],
+      [a, d],
+      [b, c],
+      [b, d],
+    ].forEach(([x, y]) =>
+      opponentUsage.set(
+        pairKey(x, y),
+        (opponentUsage.get(pairKey(x, y)) || 0) + 1,
+      ),
+    );
+  };
+  roundEntries(existingMatches).forEach(([, games]) => {
+    const playing = new Set();
+    games.forEach((g) => {
+      const ids = g.player_ids || g.players || [];
+      if (ids.length === 4) addUsage(ids);
+      ids.forEach((p) => {
+        playing.add(p);
+        if (p in playCount) playCount[p]++;
+      });
+    });
+    players.forEach((p) => {
+      if (playing.has(p)) {
+        consecutive[p] = Math.min(consecutive[p] + 1, MAX_CONSECUTIVE_PLAYS);
+      } else {
+        consecutive[p] = 0;
+        restCount[p]++;
+      }
+    });
+  });
+
+  let matchIndex = startIndex;
   const matches = [];
 
   for (let round = 1; round <= rounds; round++) {
@@ -108,7 +159,7 @@ export function generateSchedule({
 
       matches.push({
         match_index: matchIndex++,
-        round,
+        round: startRound + round - 1,
         court,
         players: best,
       });

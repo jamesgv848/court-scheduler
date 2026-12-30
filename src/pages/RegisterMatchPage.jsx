@@ -86,22 +86,22 @@ export default function RegisterMatchPage() {
     if (date) loadDay(date);
   }, [date, loadDay]);
 
-  const plan = useMemo(() => planCourts(dayMatches), [dayMatches]);
-  // keep the chosen court if it is still offered and free, else the first free one
-  const option =
-    plan.options.find((o) => o.court === court && !o.taken) ||
-    plan.options.find((o) => !o.taken) ||
-    null;
-  const courtCountAfter = option
-    ? new Set([...plan.used, option.court]).size
-    : plan.used.length || 1;
+  const pickedIds = SLOTS.map((s) => slots[s.key]).filter(Boolean);
+  const pickedKey = pickedIds.join(",");
+  // without picks: the round the game would join if nobody in it clashes
+  const basePlan = useMemo(() => planCourts(dayMatches), [dayMatches]);
+  // with the picks: a player already in that round moves the game to a new one
+  const plan = useMemo(
+    () => planCourts(dayMatches, pickedKey ? pickedKey.split(",") : []),
+    [dayMatches, pickedKey],
+  );
+  const option = plan.options.find((o) => o.court === court) || plan.options[0];
+  const baseOption = basePlan.options.find((o) => o.court === option?.court);
   const gamesToday = useMemo(() => gamesByPlayer(dayMatches), [dayMatches]);
   const inRound = useMemo(
     () =>
-      option
-        ? playersInRound(dayMatches, option.round, courtCountAfter)
-        : new Set(),
-    [dayMatches, option, courtCountAfter],
+      baseOption ? playersInRound(dayMatches, baseOption.round) : new Set(),
+    [dayMatches, baseOption],
   );
 
   const nameOf = (id) => players.find((p) => p.id === id)?.name || "?";
@@ -126,7 +126,7 @@ export default function RegisterMatchPage() {
         tag: isCur
           ? "Selected"
           : playing
-            ? `In round ${option.round} · ${gamesTag(p.id)}`
+            ? `In round ${baseOption.round} · ${gamesTag(p.id)}`
             : gamesTag(p.id),
         tone: isCur ? "cur" : playing ? "play" : "in",
       };
@@ -251,11 +251,10 @@ export default function RegisterMatchPage() {
                   type="button"
                   className={`ss-chip${option?.court === o.court ? " on" : ""}`}
                   aria-pressed={option?.court === o.court}
-                  disabled={o.taken || dayLoading}
+                  disabled={dayLoading}
                   onClick={() => setCourt(o.court)}
                 >
                   {o.isNew ? `+ Court ${o.court}` : `Court ${o.court}`}
-                  {o.taken && <small> in round {o.round}</small>}
                 </button>
               ))}
             </div>
