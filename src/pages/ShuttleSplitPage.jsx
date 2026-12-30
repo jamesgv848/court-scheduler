@@ -18,7 +18,13 @@ import DateField from "../components/DateField";
 import PlayerPicker from "../components/PlayerPicker";
 import { CopyIcon, CheckIcon } from "../components/ButtonIcons";
 import { rollingMonthsRange } from "../utils/dateRanges";
-import { settle, fmtKr, summaryText, parseSwish } from "../utils/shuttleSplit";
+import {
+  settle,
+  fmtKr,
+  summaryText,
+  parseSwish,
+  limitSwishInput,
+} from "../utils/shuttleSplit";
 
 const OTHER = "__other__";
 
@@ -479,9 +485,7 @@ export default function ShuttleSplitPage() {
               placeholder="07X XXX XX XX"
               maxLength={20}
               value={swishStr}
-              onChange={(e) =>
-                setSwishStr(e.target.value.replace(/[^\d+\s\-()]/g, ""))
-              }
+              onChange={(e) => setSwishStr(limitSwishInput(e.target.value))}
               onBlur={() => {
                 setSwishTouched(true);
                 if (swishParsed.ok) setSwishStr(swishParsed.display);

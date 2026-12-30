@@ -51,6 +51,28 @@ export function settle({ total, players, basis, payer }) {
 export const fmtKr = (n) => `${Math.round(n).toLocaleString("en-GB")} kr`;
 
 // Plain-text summary for pasting into the group chat.
+// Keep what is typed in the Swish field to a Swedish mobile length:
+// 0 + 9 digits, or +46 / 0046 + 9 digits (one extra digit allowed for "+46 (0)7..").
+export function limitSwishInput(input) {
+  const v = String(input || "").replace(/[^\d+\s\-()]/g, "");
+  const digits = v.replace(/\D/g, "");
+  let max = 10;
+  if (v.startsWith("+")) max = digits.startsWith("460") ? 12 : 11;
+  else if (digits.startsWith("0046"))
+    max = digits.startsWith("00460") ? 14 : 13;
+  let out = "";
+  let n = 0;
+  for (let i = 0; i < v.length; i++) {
+    const ch = v[i];
+    if (/\d/.test(ch)) {
+      if (n >= max) continue;
+      n++;
+    } else if (ch === "+" && i !== 0) continue;
+    out += ch;
+  }
+  return out;
+}
+
 // Swedish mobile number (what Swish uses): 07X XXX XX XX, also typed as +46 7X ... / 0046 ...
 // Returns { empty, ok, display } where display is "076 153 12 34".
 export function parseSwish(input) {
