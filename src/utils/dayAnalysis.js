@@ -14,6 +14,7 @@ How to read the data:
 - "teamA" / "teamB" are the two pairs of a game. "winner" is "A" or "B". "score" is winner-first, so "21-15" means the winning team scored 21. "margin" is the winner's points minus the loser's. A game may have no score (only a winner).
 - "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts). "pre3mA" / "pre3mB" is the same average using each player's last-3-months win% (players with under 5 matches in those 3 months are left out; null if nobody counts). The strength tiers in the stats below use the 3-month figure when it differs from all-time by 5 points or more, so check both.
 - Courts can change during the day, so a round may have 1 or 2 games.
+- In the per-player totals, "rests" only counts rounds after a player's first game. Rounds before it are late arrival, not rests, and are listed separately. The rest rounds are named, so use those and do not work them out yourself.
 
 Please report, with short tables and a summary of 5 lines at the top:
 1) SCHEDULE QUALITY: Were games and rests spread fairly (allow for people who arrived late, shown by their first round)? Any long rests or long runs of games in a row? Which teammate or opponent pairs repeated too often, and which pairs never met?
@@ -62,7 +63,7 @@ const HTML_FORMAT = `OUTPUT FORMAT
 - Structure: a title with the date; a "Summary" card at the top (5 lines); one section per numbered point (and one per focus player, if any) with clear headings; tables for numbers (zebra rows, numbers right-aligned); small bar visuals for games, rests and win% per player; highlighted callout boxes for key findings and for "weak evidence" warnings; a final "Suggested prompt changes" section with the options.
 - Keep the first screens short: Summary, then the focus section(s) and the group view. Put secondary detail (per-player bars for everyone, partner and opponent tables for non-focus players, game-by-game gap tables) inside <details><summary> sections that are closed by default.
 - Colour vision: never use red and green together to mean bad and good. Use blue and orange, and always add words or arrows (for example "▲ better than usual", "▼ worse than usual").
-- Colours must mean the same thing everywhere in the report: blue = win or better than baseline, orange = loss or worse than baseline, grey = neutral or the baseline itself. Add a one-line legend under the title.
+- Colours must mean the same thing everywhere in the report: blue = win or better than baseline, orange = loss or worse than baseline, grey = neutral or the baseline itself. Blue and orange are used only for better and worse (or win and loss). Callout boxes for plain information, key findings and "weak evidence" warnings are grey. Add a one-line legend under the title.
 - Use the numbers exactly as given in the data. Do not invent figures.`;
 
 const TEXT_FORMAT = `OUTPUT FORMAT
@@ -98,6 +99,63 @@ function focusInstructions(ids, question, nameOf) {
     );
   }
   return lines.join("\n");
+}
+
+const roundList = (rs) => rs.map((r) => `R${r}`).join(", ");
+
+// How often the team with the higher pre-date average won, and whether a
+// bigger gap went with a bigger margin. Decided games only.
+function predictionText(recs) {
+  const tally = (key) => {
+    const a = key === "all" ? "preA" : "pre3mA";
+    const b = key === "all" ? "preB" : "pre3mB";
+    const rows = recs.filter((r) => r.side && r[a] != null && r[b] != null);
+    const won = [];
+    const lost = [];
+    const level = [];
+    const xs = [];
+    const ys = [];
+    rows.forEach((r) => {
+      if (r[a] === r[b]) level.push(r.round);
+      else {
+        const fav = r[a] > r[b] ? "A" : "B";
+        (fav === r.side ? won : lost).push(r.round);
+      }
+      if (r.margin !== null) {
+        xs.push(Math.abs(r[a] - r[b]));
+        ys.push(r.margin);
+      }
+    });
+    let corr = null;
+    if (xs.length >= 4) {
+      const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
+      const my = ys.reduce((s, v) => s + v, 0) / ys.length;
+      let sxy = 0;
+      let sxx = 0;
+      let syy = 0;
+      xs.forEach((x, i) => {
+        sxy += (x - mx) * (ys[i] - my);
+        sxx += (x - mx) ** 2;
+        syy += (ys[i] - my) ** 2;
+      });
+      if (sxx > 0 && syy > 0) corr = sxy / Math.sqrt(sxx * syy);
+    }
+    const clear = won.length + lost.length;
+    if (rows.length === 0) return "no figures available";
+    return (
+      `favourite won ${won.length} of ${clear} games with a clear favourite` +
+      (lost.length ? ` (favourite lost: ${roundList(lost)})` : "") +
+      (level.length ? `; level figures: ${roundList(level)}` : "") +
+      (corr !== null
+        ? `; gap vs margin correlation ${corr.toFixed(2)} over ${xs.length} games`
+        : "")
+    );
+  };
+  return [
+    "Predictions (computed; decided games only; favourite = team with the higher average; use these counts, do not recount):",
+    `- All-time figure (preA/preB): ${tally("all")}`,
+    `- Last-3-months figure (pre3mA/pre3mB): ${tally("3m")}`,
+  ];
 }
 
 function baselines(overallData, recentData) {
@@ -299,6 +357,8 @@ export function buildDayAnalysisText({
         maxPlayRun: 0,
         restRun: 0,
         maxRestRun: 0,
+        restRounds: [],
+        earlyRounds: [],
       });
     }
     return players.get(id);
@@ -406,13 +466,18 @@ export function buildDayAnalysisText({
     const playing = new Set(gs.flatMap((x) => x.player_ids || []));
     allIds.forEach((id) => {
       const s = players.get(id);
-      if (s.first === null || round < s.first) return;
+      if (s.first === null) return;
+      if (round < s.first) {
+        s.earlyRounds.push(round);
+        return;
+      }
       if (playing.has(id)) {
         s.playRun++;
         s.restRun = 0;
         s.maxPlayRun = Math.max(s.maxPlayRun, s.playRun);
       } else {
         s.rests++;
+        s.restRounds.push(round);
         s.restRun++;
         s.playRun = 0;
         s.maxRestRun = Math.max(s.maxRestRun, s.restRun);
@@ -429,8 +494,10 @@ export function buildDayAnalysisText({
       const pts = s.scored
         ? `, points ${s.pf}-${s.pa} (avg margin ${((s.pf - s.pa) / s.scored).toFixed(1)})`
         : "";
-      return `- ${nameOf(s.id)}: ${s.games} games (W${s.wins} L${s.losses}${s.pending ? ` pending ${s.pending}` : ""}${pct !== null ? `, ${pct}%` : ""}${pts}); first round ${s.first}; rests ${s.rests}; longest run of games ${s.maxPlayRun}; longest rest ${s.maxRestRun}`;
+      return `- ${nameOf(s.id)}: ${s.games} games (W${s.wins} L${s.losses}${s.pending ? ` pending ${s.pending}` : ""}${pct !== null ? `, ${pct}%` : ""}${pts}); first round ${s.first}${s.earlyRounds.length ? ` (sat out ${roundList(s.earlyRounds)} before the first game: counted as arriving late, not as rests)` : ""}; rests ${s.rests}${s.restRounds.length ? ` (${roundList(s.restRounds)})` : ""}; longest run of games ${s.maxPlayRun}; longest rest ${s.maxRestRun}`;
     });
+
+  const predictionLines = predictionText(recs);
 
   const mateLines = [...mates.values()]
     .sort(
@@ -477,6 +544,8 @@ export function buildDayAnalysisText({
     "TOTALS FOR THE DAY (computed from the games above)",
     "Per player:",
     ...playerLines,
+    "",
+    ...predictionLines,
     "",
     "Teammate pairs (times together, wins and losses):",
     ...mateLines,
