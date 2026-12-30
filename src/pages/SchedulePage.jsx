@@ -18,8 +18,16 @@ import {
   fetchMatchesForDate,
   fetchLatestScheduleDate,
   deleteScheduleForDate,
+  fetchPairingStatsRecorded,
+  fetchPlayerTotalsForRange,
 } from "../api/supabase-actions";
-import { SkipEndIcon, SpinnerIcon } from "../components/ButtonIcons";
+import {
+  SkipEndIcon,
+  SpinnerIcon,
+  ExportSparkleIcon,
+} from "../components/ButtonIcons";
+import { buildDayAnalysisText } from "../utils/dayAnalysis";
+import { buildStrengthText, buildPairingStatsText } from "../utils/promptStats";
 import MatchCard from "../components/MatchCard";
 import DateField from "../components/DateField";
 import { parseScore } from "../utils/pairGames";
@@ -27,6 +35,31 @@ import ConfirmModal from "../components/ConfirmModal";
 import useNotice from "../hooks/useNotice";
 
 const STORAGE_KEY = "cs_selected_date";
+
+// YYYY-MM-DD shifted by whole days / months (local calendar, no time zones)
+function shiftIso(iso, { days = 0, months = 0 }) {
+  const d = new Date(iso + "T00:00:00");
+  d.setMonth(d.getMonth() + months);
+  d.setDate(d.getDate() + days);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Copy text that is built asynchronously. Passing the pending text to the
+// clipboard keeps the tap's permission alive while the stats are fetched.
+async function copyTextLater(textPromise) {
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/plain": textPromise.then(
+          (t) => new Blob([t], { type: "text/plain" }),
+        ),
+      }),
+    ]);
+    return;
+  }
+  await navigator.clipboard.writeText(await textPromise);
+}
 
 export default function SchedulePage() {
   const [players, setPlayers] = useState([]);
@@ -64,6 +97,9 @@ export default function SchedulePage() {
   const [opponentMap, setOpponentMap] = useState(new Map());
   const [ratingsMap, setRatingsMap] = useState(new Map());
   const { notify, noticeModal } = useNotice();
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [extraRules, setExtraRules] = useState("");
+  const [copying, setCopying] = useState(false);
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -235,6 +271,7 @@ export default function SchedulePage() {
     syncCounts.current = true; // fill Courts/Rounds once this date has loaded
     scrollToLive.current = true; // and bring the live round into view
     setPlanOverride(null);
+    setAnalysisOpen(false);
     setSyncTick((t) => t + 1);
     setDate(d);
   }
@@ -265,6 +302,47 @@ export default function SchedulePage() {
     setAvailable((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
+  }
+
+  // Copy the date's games, results and scores for GPT, with the stats as they
+  // stood before the date (the same blocks the Import prompt uses).
+  async function copyForAnalysis() {
+    if (savedMatches.length === 0) return;
+    setCopying(true);
+    try {
+      const before = shiftIso(date, { days: -1 });
+      const recentFrom = shiftIso(before, { months: -3 });
+      const names = dayPlayers.map((id) => playersMap[id]).filter(Boolean);
+      const build = (async () => {
+        const [pair, overall, recent] = await Promise.all([
+          fetchPairingStatsRecorded(null, before),
+          fetchPlayerTotalsForRange(null, before),
+          fetchPlayerTotalsForRange(recentFrom, before),
+        ]);
+        const err = pair.error || overall.error || recent.error;
+        if (err) throw err;
+        return buildDayAnalysisText({
+          date,
+          matches: savedMatches,
+          nameOf: (id) => playersMap[id] || "?",
+          strengthText: buildStrengthText(overall.data, recent.data, names),
+          pairingText: buildPairingStatsText(pair.data, names),
+          overallData: overall.data,
+          extraRules,
+        });
+      })();
+      await copyTextLater(build);
+      notify(
+        "success",
+        "Copied for GPT",
+        `${savedMatches.length} games (${doneGames} with results) and the stats before ${date}. Paste it into GPT.`,
+      );
+    } catch (err) {
+      console.error("copyForAnalysis", err);
+      notify("error", "Could not copy", err?.message || String(err));
+    } finally {
+      setCopying(false);
+    }
   }
 
   // ── Actions ──────────────────────────────────────
@@ -541,7 +619,47 @@ export default function SchedulePage() {
             >
               {loadingLatest ? <SpinnerIcon /> : <SkipEndIcon />}
             </button>
+            {hasGames && (
+              <button
+                type="button"
+                className="btn small schedule-latest-btn"
+                onClick={() => setAnalysisOpen((o) => !o)}
+                aria-expanded={analysisOpen}
+                aria-label="Copy for GPT analysis"
+                title="Copy for GPT analysis"
+              >
+                <ExportSparkleIcon />
+              </button>
+            )}
           </div>
+
+          {analysisOpen && hasGames && (
+            <div className="analysis-panel">
+              <label className="form-label" htmlFor="analysis-rules">
+                Extra rules used for this schedule (optional)
+              </label>
+              <textarea
+                id="analysis-rules"
+                className="analysis-box"
+                rows={2}
+                value={extraRules}
+                onChange={(e) => setExtraRules(e.target.value)}
+                placeholder="e.g. Nagu and Bikram not together"
+              />
+              <div className="analysis-hint">
+                Copies this date&apos;s games, results and scores, the stats
+                from before the date, and instructions for GPT.
+              </div>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={copyForAnalysis}
+                disabled={copying}
+              >
+                {copying ? "Copying…" : "Copy for GPT analysis"}
+              </button>
+            </div>
+          )}
 
           {/* Progress bar */}
           {totalGames > 0 && (
