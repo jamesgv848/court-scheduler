@@ -199,6 +199,7 @@ const NO_ROUND_INFO = { games: [], resting: [], round: null };
 export default function MatchCard({
   match,
   playersMap,
+  matchup,
   onChange,
   roundInfo = NO_ROUND_INFO,
 }) {
@@ -232,6 +233,10 @@ export default function MatchCard({
   const hasWinner = winnerIds.length > 0;
   const teamAWins = hasWinner && teamA.some((id) => winnerIds.includes(id));
   const teamBWins = hasWinner && teamB.some((id) => winnerIds.includes(id));
+  // Flame (even match) shows always. The bolt (the clearly weaker team won)
+  // only once a result is recorded, so nobody sees who was favoured before.
+  const upsetA = teamAWins && matchup?.favourite === "B";
+  const upsetB = teamBWins && matchup?.favourite === "A";
 
   // Current rating from match data (may be null)
   const currentRating = match.match_rating ?? null;
@@ -507,6 +512,16 @@ export default function MatchCard({
           <span className={`court-chip court-${courtTone}`}>
             C{match.court}
           </span>
+          {matchup?.even && (
+            <span
+              className="even-flame"
+              role="img"
+              aria-label="Even match"
+              title="Even match"
+            >
+              🔥
+            </span>
+          )}
           <div className="footer-actions">
             {hasWinner ? (
               <button
@@ -555,6 +570,16 @@ export default function MatchCard({
               <div className="team-name-main">{nameOf(teamA[0])}</div>
               <div className="team-name-sub">{nameOf(teamA[1])}</div>
             </div>
+            {upsetA && (
+              <span
+                className="upset-bolt"
+                role="img"
+                aria-label="Upset"
+                title="Upset"
+              >
+                ⚡
+              </span>
+            )}
             {teamAWins && (
               <span className="trophy" aria-hidden="true">
                 🏆
@@ -577,6 +602,16 @@ export default function MatchCard({
               <div className="team-name-main">{nameOf(teamB[0])}</div>
               <div className="team-name-sub">{nameOf(teamB[1])}</div>
             </div>
+            {upsetB && (
+              <span
+                className="upset-bolt"
+                role="img"
+                aria-label="Upset"
+                title="Upset"
+              >
+                ⚡
+              </span>
+            )}
             {teamBWins && (
               <span className="trophy" aria-hidden="true">
                 🏆
