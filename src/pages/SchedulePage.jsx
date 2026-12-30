@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { supabase } from "../supabaseClient";
 import { generateSchedule } from "../utils/scheduler.simple";
+import { groupRounds, lastCourtCount, lastRound } from "../utils/rounds";
 import {
   fetchPlayers,
   fetchPairingHistoryMap,
@@ -26,19 +27,6 @@ import ConfirmModal from "../components/ConfirmModal";
 import useNotice from "../hooks/useNotice";
 
 const STORAGE_KEY = "cs_selected_date";
-
-// Groups matches by their native `round` field.
-// Falls back to deriving round from match_index if field absent.
-function groupByRounds(matches, numCourts = 2) {
-  const sorted = [...matches].sort((a, b) => a.match_index - b.match_index);
-  const rounds = {};
-  sorted.forEach((m) => {
-    const r = m.round ?? Math.ceil(m.match_index / numCourts);
-    if (!rounds[r]) rounds[r] = [];
-    rounds[r].push(m);
-  });
-  return rounds;
-}
 
 export default function SchedulePage() {
   const [players, setPlayers] = useState([]);
@@ -294,10 +282,16 @@ export default function SchedulePage() {
     }
 
     try {
+      const lastR = lastRound(savedMatches);
       const rawSchedule = generateSchedule({
         players: available,
         courts,
         matchesPerCourt,
+        existingMatches: savedMatches,
+        startRound: (lastR?.round || 0) + 1,
+        startIndex:
+          savedMatches.reduce((mx, m) => Math.max(mx, m.match_index || 0), 0) +
+          1,
       });
 
       // 🟢 Build resting per round (efficient version)
@@ -347,9 +341,14 @@ export default function SchedulePage() {
       window.dispatchEvent(new Event("scores-changed"));
       await loadSavedMatches();
       setPreview([]);
-      setAvailable([]);
       await loadHistory();
-      notify("success", "Schedule saved", `The schedule for ${date} is saved.`);
+      notify(
+        "success",
+        hasGames ? "Games added" : "Schedule saved",
+        hasGames
+          ? `${preview.length} games added to ${date}.`
+          : `The schedule for ${date} is saved.`,
+      );
     } catch (err) {
       notify("error", "Could not save", err.message);
     } finally {
@@ -425,18 +424,24 @@ export default function SchedulePage() {
   }
 
   // ── Round-derived values ─────────────────────────
-  const numCourts = useMemo(() => {
-    const courts = new Set(savedMatches.map((m) => m.court));
-    return courts.size || 1;
+  // Courts of the day's latest round: what "Add games" continues with
+  const lastCourts = useMemo(
+    () => lastCourtCount(savedMatches) || 1,
+    [savedMatches],
+  );
+  const dayPlayers = useMemo(() => {
+    const ids = new Set();
+    savedMatches.forEach((m) =>
+      (m.player_ids || []).forEach((p) => ids.add(p)),
+    );
+    return [...ids];
   }, [savedMatches]);
+  const hasGames = savedMatches.length > 0;
   const sortedMatches = useMemo(
     () => [...savedMatches].sort((a, b) => a.match_index - b.match_index),
     [savedMatches],
   );
-  const roundMap = useMemo(
-    () => groupByRounds(sortedMatches, numCourts),
-    [sortedMatches, numCourts],
-  );
+  const roundMap = useMemo(() => groupRounds(sortedMatches), [sortedMatches]);
   const roundEntries = useMemo(
     () => Object.entries(roundMap).sort((a, b) => Number(a[0]) - Number(b[0])),
     [roundMap],
@@ -479,8 +484,11 @@ export default function SchedulePage() {
     if (!syncCounts.current || savedDate !== date || loadingMatches) return;
     syncCounts.current = false;
     if (savedMatches.length > 0) {
-      setCourtsInput(String(numCourts));
-      setMatchesPerCourtInput(String(totalRounds));
+      // Add games: same courts as the latest round, 5 more rounds, and the
+      // players already in the day's games selected
+      setCourtsInput(String(lastCourts));
+      setMatchesPerCourtInput("5");
+      setAvailable(dayPlayers);
     } else {
       setCourtsInput("1");
       setMatchesPerCourtInput("5");
@@ -491,8 +499,8 @@ export default function SchedulePage() {
     savedDate,
     date,
     loadingMatches,
-    numCourts,
-    totalRounds,
+    lastCourts,
+    dayPlayers,
   ]);
 
   const fmtDate = (d) => {
@@ -530,26 +538,6 @@ export default function SchedulePage() {
             >
               {loadingLatest ? <SpinnerIcon /> : <SkipEndIcon />}
             </button>
-            <div>
-              <label className="form-label schedule-count-label">Courts</label>
-              <input
-                className="number-input schedule-count-input"
-                type="text"
-                inputMode="numeric"
-                value={courtsInput}
-                onChange={(e) => setCourtsInput(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="form-label schedule-count-label">Rounds</label>
-              <input
-                className="number-input schedule-count-input"
-                type="text"
-                inputMode="numeric"
-                value={matchesPerCourtInput}
-                onChange={(e) => setMatchesPerCourtInput(e.target.value)}
-              />
-            </div>
           </div>
 
           {/* Progress bar */}
@@ -583,8 +571,13 @@ export default function SchedulePage() {
             aria-controls="schedule-plan"
           >
             <span className="plan-toggle-label">
-              👥 Players
-              {available.length > 0 ? ` · ${available.length}` : ""} · Generate
+              {hasGames
+                ? `👥 Add games${
+                    available.length > 0 ? ` · ${available.length} players` : ""
+                  }`
+                : `👥 Players${
+                    available.length > 0 ? ` · ${available.length}` : ""
+                  } · Generate`}
             </span>
             <span
               className={`rf-chev${planOpen ? " up" : ""}`}
@@ -596,6 +589,32 @@ export default function SchedulePage() {
 
           {planOpen && (
             <div id="schedule-plan" className="plan-panel">
+              {/* Courts and rounds for the games to generate */}
+              <div className="plan-counts">
+                <div>
+                  <label className="form-label">Courts</label>
+                  <input
+                    className="number-input schedule-count-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={courtsInput}
+                    onChange={(e) => setCourtsInput(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">
+                    {hasGames ? "Add rounds" : "Rounds"}
+                  </label>
+                  <input
+                    className="number-input schedule-count-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={matchesPerCourtInput}
+                    onChange={(e) => setMatchesPerCourtInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
               {/* Player chips */}
               <div style={{ marginBottom: 10 }}>
                 <div
@@ -699,10 +718,20 @@ export default function SchedulePage() {
       {/* ── Preview ── */}
       {preview.length > 0 &&
         (() => {
-          const previewRounds = groupByRounds(preview, numCourts);
+          const previewRounds = groupRounds(preview);
           const previewEntries = Object.entries(previewRounds).sort(
             (a, b) => Number(a[0]) - Number(b[0]),
           );
+          // games each selected player will have once the preview is saved
+          const afterCounts = available.map((id) => {
+            let n = 0;
+            [...savedMatches, ...preview].forEach((m) => {
+              if ((m.player_ids || m.players || []).includes(id)) n += 1;
+            });
+            return n;
+          });
+          const minG = Math.min(...afterCounts);
+          const maxG = Math.max(...afterCounts);
           return (
             <>
               <div
@@ -717,7 +746,17 @@ export default function SchedulePage() {
               >
                 Preview — {preview.length} games · {previewEntries.length}{" "}
                 rounds
+                {hasGames && previewEntries.length > 0
+                  ? ` after round ${Number(previewEntries[0][0]) - 1}`
+                  : ""}
               </div>
+              {afterCounts.length > 0 && (
+                <div className="plan-note">
+                  {minG === maxG
+                    ? `Games per player after saving: everyone ${maxG}`
+                    : `Games per player after saving: ${minG} to ${maxG}`}
+                </div>
+              )}
               {previewEntries.map(([r, ms]) => (
                 <PreviewRoundBlock
                   key={r}
@@ -799,17 +838,25 @@ export default function SchedulePage() {
           modalState.type === "clear"
             ? "Clear schedule?"
             : modalState.type === "save"
-              ? "Save schedule?"
+              ? hasGames
+                ? "Add games?"
+                : "Save schedule?"
               : modalState.type === "generate"
-                ? "Generate schedule?"
+                ? hasGames
+                  ? "Generate more games?"
+                  : "Generate schedule?"
                 : "Confirm"
         }
         message={
           modalState.type === "clear"
             ? `Remove all matches and scores for ${date}. Cannot be undone.`
             : modalState.type === "save"
-              ? `Save the generated schedule for ${date}?`
-              : `Generate a preview for ${date}? (Does not save until you press Save)`
+              ? hasGames
+                ? `Add ${preview.length} games after the ${savedMatches.length} already on ${date}?`
+                : `Save the generated schedule for ${date}?`
+              : hasGames
+                ? `Generate a preview of ${parsePositiveInt(matchesPerCourtInput, 5)} more rounds on ${parsePositiveInt(courtsInput, 1)} ${parsePositiveInt(courtsInput, 1) === 1 ? "court" : "courts"} for ${date}? Your ${savedMatches.length} saved games stay. (Does not save until you press Save)`
+                : `Generate a preview for ${date}? (Does not save until you press Save)`
         }
         onCancel={() =>
           setModalState({
@@ -824,7 +871,9 @@ export default function SchedulePage() {
           modalState.type === "clear"
             ? "Clear"
             : modalState.type === "save"
-              ? "Save"
+              ? hasGames
+                ? "Add"
+                : "Save"
               : "Generate"
         }
         cancelLabel="Cancel"

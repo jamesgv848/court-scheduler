@@ -3184,3 +3184,22 @@ textarea:focus {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Schedule → Courts / Rounds inside the Players · Generate panel */
+.plan-counts {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+.plan-counts .number-input {
+  width: 64px;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: center;
+}
+.plan-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin: -2px 0 8px;
+}

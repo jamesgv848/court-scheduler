@@ -8,7 +8,9 @@ import {
   fetchPairingStatsRecorded,
   fetchPlayerTotalsOverall,
   fetchPlayerTotalsForRange,
+  fetchMatchesForDate,
 } from "../api/supabase-actions";
+import { buildTodayGamesText } from "../utils/todayGames";
 
 // ── Tier helpers ──────────────────────────────────────────────────────────────
 
@@ -200,6 +202,7 @@ function buildPrompt(
   rounds,
   pairingStatsText,
   strengthText,
+  todayText = "",
 ) {
   const playerList = selectedNames.join(", ");
   const playerCount = selectedNames.length;
@@ -231,7 +234,15 @@ ${strengthText}
 `
     : ""
 }
-━━━ PAIRING HISTORY ━━━
+${
+  todayText
+    ? `━━━ ALREADY PLAYED TODAY ━━━
+
+${todayText}
+
+`
+    : ""
+}━━━ PAIRING HISTORY ━━━
 
 ${pairingStatsText}
 
@@ -374,6 +385,23 @@ export default function ImportSchedulePage() {
         );
       }
 
+      // ── Games the date already has, with scores (extended mode, never cached) ──
+      let todayText = "";
+      if (statsDepth === "extended") {
+        const { data: dayGames, error: dayErr } =
+          await fetchMatchesForDate(date);
+        if (dayErr) throw dayErr;
+        const nameById = {};
+        players.forEach((p) => {
+          nameById[p.id] = p.name;
+        });
+        todayText = buildTodayGamesText(
+          dayGames,
+          selected,
+          (id) => nameById[id] || "?",
+        );
+      }
+
       const statsText = buildPairingStatsText(pairingData, selectedNames);
       const prompt = buildPrompt(
         selectedNames,
@@ -381,6 +409,7 @@ export default function ImportSchedulePage() {
         rounds,
         statsText,
         strengthText,
+        todayText,
       );
 
       setPromptText(prompt);
