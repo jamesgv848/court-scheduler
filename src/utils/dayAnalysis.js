@@ -12,7 +12,7 @@ const INSTRUCTIONS = `You are an expert badminton doubles analyst. Below are (1)
 
 How to read the data:
 - "teamA" / "teamB" are the two pairs of a game. "winner" is "A" or "B". "score" is winner-first, so "21-15" means the winning team scored 21. "margin" is the winner's points minus the loser's. A game may have no score (only a winner).
-- "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts). "pre3mA" / "pre3mB" is the same average using each player's last-3-months win% (players with under 5 matches in those 3 months are left out; null if nobody counts). The strength tiers in the stats below use the 3-month figure when it differs from all-time by 5 points or more, so check both.
+- "rest" lists who sat out that round (given on the first game of the round). "preA" / "preB" is the team's average all-time win% from before the date (players with under 10 matches are left out of the average; null if nobody counts). "pre3mA" / "pre3mB" is the same average using each player's last-3-months win% (players with under 5 matches in those 3 months are left out; null if nobody counts). The strength tiers in the stats below use the 3-month figure when it differs from all-time by 5 points or more, so check both. "pairA" / "pairB" is the win% the two teammates had together before the date (null if they had under 5 matches together); it is a pair figure, not an average of two players.
 - "rating" (only on some games) is the players' own rating of how the game felt, 1 to 5: 1 = an easy win where the other side offered little resistance, 5 = well fought and intense. A game without it was simply not rated. Use it only as extra context and never let it override the score.
 - Courts can change during the day, so a round may have 1 or 2 games.
 - In the per-player totals, "rests" only counts rounds after a player's first game. Rounds before it are late arrival, not rests, and are listed separately. The rest rounds are named, so use those and do not work them out yourself.
@@ -20,7 +20,7 @@ How to read the data:
 Please report, with short tables and a summary of 5 lines at the top:
 1) SCHEDULE QUALITY: Were games and rests spread fairly (allow for people who arrived late, shown by their first round)? Any long rests or long runs of games in a row? Which teammate or opponent pairs repeated too often, and which pairs never met?
 2) FOLLOWING THE RULES: Did the schedule balance STRONG with WEAK/BALANCED players and avoid two STRONG against two WEAK? Were the extra rules given below (if any) respected? List each breach with the round.
-3) OUTCOME VS EXPECTATION: Using preA/preB, pre3mA/pre3mB and the pairing history, which games should have been close and which were? Did a bigger gap go with bigger margins, and which of the two figures predicted the results better? List the biggest upsets (say which figure they are upsets by) and the most one-sided games.
+3) OUTCOME VS EXPECTATION: Using preA/preB, pre3mA/pre3mB and pairA/pairB, which games should have been close and which were? Did a bigger gap go with bigger margins, and which of the three figures predicted the results better? One day cannot settle that, so say how strong the evidence is. List the biggest upsets (say which figure they are upsets by) and the most one-sided games.
 4) PLAYERS VS THEIR OWN BASELINE: Compare each player's win% today with their all-time and last-3-months win%. Who did clearly better or worse than usual? Check partner effects (did one partner lift or sink them?) and the first half versus the second half of the day. Flag every conclusion that rests on fewer than 8 games as weak evidence; do not call anyone "bad" from one day. Call a player or figure better (▲) or worse (▼) than their baseline only when it is 5 or more percentage points away; within 5 points say "about usual" (≈).
 5) IMPROVEMENTS: Concrete changes to the scheduling prompt or its rules for the next time (wording, extra constraints, what stats to add). Give 4 to 6 options, not decisions. For each: what you saw (rounds and numbers), the proposed wording, and the trade-off. Stay within what the scheduling prompt can change: who plays whom, with whom, and when. Do not propose breaks, fatigue, fitness or technique changes here. Zero rests is normal when everyone plays every round (for example 8 players on 2 courts).
 
@@ -111,8 +111,12 @@ const gameList = (gs) =>
 // bigger gap went with a bigger margin. Decided games only.
 function predictionText(recs) {
   const tally = (key) => {
-    const a = key === "all" ? "preA" : "pre3mA";
-    const b = key === "all" ? "preB" : "pre3mB";
+    const names = {
+      all: ["preA", "preB"],
+      "3m": ["pre3mA", "pre3mB"],
+      pair: ["pairA", "pairB"],
+    };
+    const [a, b] = names[key];
     const rows = recs.filter((r) => r.side && r[a] != null && r[b] != null);
     const won = [];
     const lost = [];
@@ -160,6 +164,7 @@ function predictionText(recs) {
     "Predictions (computed; decided games only; favourite = team with the higher average; use these counts, do not recount):",
     `- All-time figure (preA/preB): ${tally("all")}`,
     `- Last-3-months figure (pre3mA/pre3mB): ${tally("3m")}`,
+    `- Pair-history figure (pairA/pairB): ${tally("pair")}`,
   ];
 }
 
@@ -229,12 +234,16 @@ function focusDataText(id, recs, lastRoundNo, nameOf, stats, bl) {
     }
     const pre = onA ? [g.preA, g.preB] : [g.preB, g.preA];
     const pre3 = onA ? [g.pre3mA, g.pre3mB] : [g.pre3mB, g.pre3mA];
+    const pair = onA ? [g.pairA, g.pairB] : [g.pairB, g.pairA];
     const preTxt =
       (pre[0] !== null && pre[1] !== null
         ? `; pre-date team win% ${pre[0]} vs ${pre[1]}`
         : "") +
       (pre3[0] !== null && pre3[1] !== null
         ? `; last-3-months team win% ${pre3[0]} vs ${pre3[1]}`
+        : "") +
+      (pair[0] !== null && pair[1] !== null
+        ? `; pair-history win% ${pair[0]} vs ${pair[1]}`
         : "");
     const res =
       won === null
@@ -308,6 +317,7 @@ export function buildDayAnalysisText({
   overallData = [],
   extraRules = "",
   recentData = [],
+  pairingData = [],
   focusIds = [],
   focusQuestion = "",
   htmlReport = true,
@@ -332,6 +342,20 @@ export function buildDayAnalysisText({
       .filter((b) => b && b.m >= 10);
     if (known.length === 0) return null;
     return Math.round(known.reduce((s, b) => s + b.p, 0) / known.length);
+  };
+  // Win% each pair had together before the date (needs 5 matches together)
+  const pairBase = {};
+  (pairingData || []).forEach((r) => {
+    const a = (r.name_a || "").toLowerCase();
+    const b = (r.name_b || "").toLowerCase();
+    const m = Number(r.matches ?? 0);
+    if (a && b && m >= 5) {
+      pairBase[pairKey(a, b)] = Math.round((Number(r.wins ?? 0) / m) * 100);
+    }
+  });
+  const teamPair = (ids) => {
+    const v = pairBase[pairKey(...ids.map((id) => nameOf(id).toLowerCase()))];
+    return v === undefined ? null : v;
   };
   // Same idea with last-3-months win% (needs 5 matches in those months)
   const recentBase = baselines([], recentData).recent;
@@ -438,6 +462,8 @@ export function buildDayAnalysisText({
       g.preB = teamPre(B);
       g.pre3mA = teamPre3m(A);
       g.pre3mB = teamPre3m(B);
+      g.pairA = teamPair(A);
+      g.pairB = teamPair(B);
       if (side) {
         g.winner = side;
         if (m.score_text) g.score = String(m.score_text).replace(/\s+/g, "");
@@ -459,6 +485,8 @@ export function buildDayAnalysisText({
           preB: g.preB,
           pre3mA: g.pre3mA,
           pre3mB: g.pre3mB,
+          pairA: g.pairA,
+          pairB: g.pairB,
         });
       }
     });

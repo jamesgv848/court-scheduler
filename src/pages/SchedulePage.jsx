@@ -334,6 +334,7 @@ export default function SchedulePage() {
           pairingText: buildPairingStatsText(pair.data, names),
           overallData: overall.data,
           recentData: recent.data,
+          pairingData: pair.data,
           extraRules,
           focusIds,
           focusQuestion,
