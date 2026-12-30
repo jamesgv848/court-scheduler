@@ -135,11 +135,16 @@ export default function ShuttleSplitPage() {
   const toggle = (id) => setManual((m) => ({ ...m, [id]: !isSelected(id) }));
 
   const withGames = players.filter((p) => (games[p.id] || 0) > 0);
+  // Most games first (then by name), for the chips and the result list
+  const ranked = [...players].sort(
+    (a, b) =>
+      (games[b.id] || 0) - (games[a.id] || 0) || a.name.localeCompare(b.name),
+  );
   const shown = showAll
-    ? players
-    : players.filter((p) => (games[p.id] || 0) > 0 || manual[p.id]);
+    ? ranked
+    : ranked.filter((p) => (games[p.id] || 0) > 0 || manual[p.id]);
   const hiddenCount = players.length - shown.length;
-  const picked = players
+  const picked = ranked
     .filter((p) => isSelected(p.id))
     .map((p) => ({
       ...p,

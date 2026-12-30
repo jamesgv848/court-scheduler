@@ -67,6 +67,10 @@ export function parseSwish(input) {
   };
 }
 
+// Plain text for the group chat, formatted for WhatsApp (*bold*, ``` monospace block).
+// The list of amounts sits in a monospace block so the amounts line up.
+const wa = (t) => String(t).replace(/[*_~`]/g, "");
+
 export function summaryText({
   total,
   payerName,
@@ -76,20 +80,31 @@ export function summaryText({
   games,
   swish,
 }) {
+  const payer = wa(payerName);
   const lines = [];
-  lines.push(`Shuttles: ${fmtKr(total)}, paid by ${payerName}`);
-  if (swish) lines.push(`Pay to Swish: ${swish}`);
-  lines.push(`Period: ${periodLabel}${games ? ` (${games} games)` : ""}`);
+  lines.push("🏸 *Shuttle split*");
+  lines.push(`*${fmtKr(total)}* paid by *${payer}*`);
+  if (swish) lines.push(`📲 Swish: *${swish}*`);
+  if (periodLabel)
+    lines.push(`🗓 ${periodLabel}${games ? ` · ${games} games` : ""}`);
   lines.push(
-    `Split: ${basis === "games" ? "by games played" : "equally"} between ${rows.length} players`,
+    `⚖️ ${basis === "games" ? "By games played" : "Equally"}, ${rows.length} players`,
   );
   lines.push("");
-  rows.forEach((r) => {
-    if (r.isPayer) {
-      lines.push(`${r.name}: paid ${fmtKr(total)}, gets back ${fmtKr(r.net)}`);
-    } else {
-      lines.push(`${r.name}: pays ${payerName} ${fmtKr(r.share)}`);
-    }
+  const payerRow = rows.find((r) => r.isPayer);
+  if (payerRow) {
+    lines.push(`*${payer}* gets back *${fmtKr(payerRow.net)}*`);
+    lines.push("");
+  }
+  const others = rows.filter((r) => !r.isPayer);
+  lines.push(`*Pay ${payer}:*`);
+  const nameW = Math.max(0, ...others.map((r) => wa(r.name).length));
+  const amts = others.map((r) => fmtKr(r.share));
+  const amtW = Math.max(0, ...amts.map((a) => a.length));
+  lines.push("```");
+  others.forEach((r, i) => {
+    lines.push(`${wa(r.name).padEnd(nameW)}  ${amts[i].padStart(amtW)}`);
   });
+  lines.push("```");
   return lines.join("\n");
 }
