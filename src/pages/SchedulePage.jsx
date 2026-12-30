@@ -99,6 +99,8 @@ export default function SchedulePage() {
   const { notify, noticeModal } = useNotice();
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [extraRules, setExtraRules] = useState("");
+  const [focusIds, setFocusIds] = useState([]);
+  const [focusQuestion, setFocusQuestion] = useState("");
   const [copying, setCopying] = useState(false);
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
@@ -272,6 +274,8 @@ export default function SchedulePage() {
     scrollToLive.current = true; // and bring the live round into view
     setPlanOverride(null);
     setAnalysisOpen(false);
+    setFocusIds([]);
+    setFocusQuestion("");
     setSyncTick((t) => t + 1);
     setDate(d);
   }
@@ -328,7 +332,10 @@ export default function SchedulePage() {
           strengthText: buildStrengthText(overall.data, recent.data, names),
           pairingText: buildPairingStatsText(pair.data, names),
           overallData: overall.data,
+          recentData: recent.data,
           extraRules,
+          focusIds,
+          focusQuestion,
         });
       })();
       await copyTextLater(build);
@@ -635,7 +642,65 @@ export default function SchedulePage() {
 
           {analysisOpen && hasGames && (
             <div className="analysis-panel">
-              <label className="form-label" htmlFor="analysis-rules">
+              <div className="form-label">
+                Focus on (optional, up to 3)
+                {focusIds.length > 0 && (
+                  <span className="badge blue" style={{ marginLeft: 8 }}>
+                    {focusIds.length} selected
+                  </span>
+                )}
+              </div>
+              <div className="analysis-hint" style={{ margin: "2px 0 6px" }}>
+                None selected gives the report for the whole group.
+              </div>
+              <div className="analysis-chips">
+                {[...dayPlayers]
+                  .sort((a, b) =>
+                    (playersMap[a] || "").localeCompare(playersMap[b] || ""),
+                  )
+                  .map((id) => {
+                    const on = focusIds.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`ss-chip${on ? " on" : ""}`}
+                        aria-pressed={on}
+                        onClick={() =>
+                          setFocusIds((prev) =>
+                            prev.includes(id)
+                              ? prev.filter((x) => x !== id)
+                              : prev.length >= 3
+                                ? prev
+                                : [...prev, id],
+                          )
+                        }
+                      >
+                        {playersMap[id] || "?"}
+                      </button>
+                    );
+                  })}
+              </div>
+              <label
+                className="form-label"
+                htmlFor="analysis-question"
+                style={{ marginTop: 10 }}
+              >
+                Anything specific to look at? (optional)
+              </label>
+              <textarea
+                id="analysis-question"
+                className="analysis-box"
+                rows={2}
+                value={focusQuestion}
+                onChange={(e) => setFocusQuestion(e.target.value)}
+                placeholder="e.g. why does he lose with weak partners"
+              />
+              <label
+                className="form-label"
+                htmlFor="analysis-rules"
+                style={{ marginTop: 10 }}
+              >
                 Extra rules used for this schedule (optional)
               </label>
               <textarea

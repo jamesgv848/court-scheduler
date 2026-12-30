@@ -4,6 +4,7 @@
 
 import { groupRounds } from "./rounds.js";
 import { parseScore } from "./pairGames.js";
+import { classifyPlayer } from "./promptStats.js";
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
@@ -50,6 +51,167 @@ function phases(entries) {
     .join("; ");
 }
 
+const NOTE_SMALL = "Treat anything on fewer than 8 games as weak evidence.";
+
+function focusInstructions(ids, question, nameOf) {
+  const names = ids.map(nameOf);
+  const lines = ["FOCUS OF THIS ANALYSIS"];
+  if (names.length > 0) {
+    lines.push(
+      `Primary focus: ${names.join(", ")}.`,
+      names.length === 1
+        ? `Start with a full section on ${names[0]}, then give the group view (the five points above) in 8 lines or fewer.`
+        : `Write a separate full section for each of them, then a section on how they did together as partners and against each other as opponents, then give the group view (the five points above) in 8 lines or fewer.`,
+      `For each focus player cover:`,
+      `- every game he or she played: round, partner, opponents, result, margin`,
+      `- results with each partner and against each opponent`,
+      `- first half versus second half of the day`,
+      `- rests and streaks, and what the schedule did for or against them (tough opponents, repeated partners, long rests)`,
+      `- today versus their all-time and last-3-months form`,
+      `- 3 concrete things to work on, each tied to games above`,
+      NOTE_SMALL,
+      `The "FOCUS DATA" blocks at the end are worked out from the games and are exact; use them rather than recounting.`,
+    );
+  }
+  if (question) {
+    lines.push(
+      names.length > 0
+        ? `Specific question from the group (answer it inside the focus section${names.length > 1 ? "s" : ""}): "${question}"`
+        : `Main request from the group: "${question}". Answer this first, then give the group view (the five points above) in 8 lines or fewer.`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function baselines(overallData, recentData) {
+  const mk = (rows) => {
+    const m = {};
+    (rows || []).forEach((r) => {
+      const n = (r.name || r.player_name || "").toLowerCase();
+      if (n) {
+        m[n] = {
+          m: Number(r.matches ?? r.total_matches ?? 0),
+          p: Number(r.win_pct ?? 0),
+        };
+      }
+    });
+    return m;
+  };
+  return { overall: mk(overallData), recent: mk(recentData) };
+}
+
+const gms = (n) => `${n} game${n === 1 ? "" : "s"}`;
+const rec = (w, l) => `W${w} L${l}`;
+
+function focusDataText(id, recs, lastRoundNo, nameOf, stats, bl) {
+  const name = nameOf(id);
+  const mine = recs.filter((r) => r.A.includes(id) || r.B.includes(id));
+  const half = Math.ceil(lastRoundNo / 2);
+  const lines = [`FOCUS DATA: ${name}`];
+
+  const b = bl.overall[name.toLowerCase()];
+  const r = bl.recent[name.toLowerCase()];
+  lines.push(
+    `Before this date: all-time ${b ? `${b.p.toFixed(1)}% (${b.m}M) [${classifyPlayer(b.p, b.m)}]` : "no data"}; last 3 months ${r ? `${r.p.toFixed(1)}% (${r.m}M)` : "no data"}.`,
+  );
+
+  const partner = new Map();
+  const opp = new Map();
+  let h1 = { w: 0, l: 0 };
+  let h2 = { w: 0, l: 0 };
+  const gameLines = mine.map((g) => {
+    const onA = g.A.includes(id);
+    const mates = (onA ? g.A : g.B).filter((x) => x !== id);
+    const foes = onA ? g.B : g.A;
+    const my = onA ? "A" : "B";
+    const won = g.side ? g.side === my : null;
+    const mg =
+      g.margin === null || won === null ? null : won ? g.margin : -g.margin;
+    mates.forEach((x) => {
+      const t = partner.get(x) || { n: 0, w: 0, l: 0, mg: 0, mn: 0 };
+      t.n++;
+      if (won !== null) won ? t.w++ : t.l++;
+      if (mg !== null) {
+        t.mg += mg;
+        t.mn++;
+      }
+      partner.set(x, t);
+    });
+    foes.forEach((x) => {
+      const t = opp.get(x) || { n: 0, w: 0, l: 0 };
+      t.n++;
+      if (won !== null) won ? t.w++ : t.l++;
+      opp.set(x, t);
+    });
+    if (won !== null) {
+      const h = g.round <= half ? h1 : h2;
+      won ? h.w++ : h.l++;
+    }
+    const pre = onA ? [g.preA, g.preB] : [g.preB, g.preA];
+    const preTxt =
+      pre[0] !== null && pre[1] !== null
+        ? `; pre-date team win% ${pre[0]} vs ${pre[1]}`
+        : "";
+    const res =
+      won === null
+        ? "pending"
+        : `${won ? "won" : "lost"}${mg !== null ? ` (${mg > 0 ? "+" : ""}${mg})` : ""}`;
+    return `- R${g.round} C${g.court}: with ${mates.map(nameOf).join(" & ")} vs ${foes.map(nameOf).join(" & ")}: ${res}${preTxt}`;
+  });
+  lines.push(`Games (${mine.length}):`, ...gameLines);
+
+  const avg = (t) =>
+    t.mn
+      ? `, avg margin ${(t.mg / t.mn > 0 ? "+" : "") + (t.mg / t.mn).toFixed(1)}`
+      : "";
+  lines.push(
+    "With each partner:",
+    ...[...partner.entries()]
+      .sort((a, c) => c[1].n - a[1].n)
+      .map(
+        ([x, t]) => `- ${nameOf(x)}: ${gms(t.n)}, ${rec(t.w, t.l)}${avg(t)}`,
+      ),
+    "Against each opponent (games where on the other side):",
+    ...[...opp.entries()]
+      .sort((a, c) => c[1].n - a[1].n)
+      .map(([x, t]) => `- ${nameOf(x)}: ${gms(t.n)}, ${rec(t.w, t.l)}`),
+    `Halves: rounds 1-${half}: ${rec(h1.w, h1.l)}; rounds ${half + 1}-${lastRoundNo}: ${rec(h2.w, h2.l)}.`,
+    `Schedule: ${stats.rests} rests, longest run of games ${stats.maxPlayRun}, longest rest ${stats.maxRestRun}, first round ${stats.first}.`,
+  );
+  return lines.join("\n");
+}
+
+// How the focus players did together and against each other
+function betweenText(ids, recs, nameOf) {
+  const lines = ["FOCUS DATA: between the selected players"];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = ids[i];
+      const b = ids[j];
+      let tg = { n: 0, w: 0, l: 0 };
+      let vs = { n: 0, aw: 0, bw: 0 };
+      recs.forEach((g) => {
+        const aA = g.A.includes(a);
+        const aB = g.B.includes(a);
+        const bA = g.A.includes(b);
+        const bB = g.B.includes(b);
+        if (!(aA || aB) || !(bA || bB)) return;
+        if ((aA && bA) || (aB && bB)) {
+          tg.n++;
+          if (g.side) (g.side === "A") === aA ? tg.w++ : tg.l++;
+        } else {
+          vs.n++;
+          if (g.side) (g.side === "A") === aA ? vs.aw++ : vs.bw++;
+        }
+      });
+      lines.push(
+        `- ${nameOf(a)} & ${nameOf(b)}: as partners ${gms(tg.n)}${tg.n ? ` (${rec(tg.w, tg.l)})` : ""}; as opponents ${gms(vs.n)}${vs.n ? ` (${nameOf(a)} won ${vs.aw}, ${nameOf(b)} won ${vs.bw})` : ""}`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
 // matches: the date's saved games (match_index, court, player_ids, winner,
 //          score_text, resting_player_ids)
 // overallData: player totals before the date ({ name, matches, win_pct })
@@ -61,6 +223,9 @@ export function buildDayAnalysisText({
   pairingText = "",
   overallData = [],
   extraRules = "",
+  recentData = [],
+  focusIds = [],
+  focusQuestion = "",
 }) {
   const list = matches || [];
   const entries = Object.entries(groupRounds(list)).sort(
@@ -111,6 +276,7 @@ export function buildDayAnalysisText({
   const opps = new Map();
 
   const games = [];
+  const recs = []; // one per 2v2 game, for the focus blocks
   entries.forEach(([r, gs]) => {
     const round = Number(r);
     const restIds = new Set();
@@ -183,6 +349,18 @@ export function buildDayAnalysisText({
       }
       if (m.match_rating != null) g.rating = m.match_rating;
       games.push(g);
+      if (p.length === 4) {
+        recs.push({
+          round,
+          court: m.court,
+          A,
+          B,
+          side,
+          margin,
+          preA: g.preA,
+          preB: g.preB,
+        });
+      }
     });
   });
 
@@ -236,7 +414,12 @@ export function buildDayAnalysisText({
   const played = games.filter((g) => g.winner).length;
   const gamesJson = games.map((g) => "  " + JSON.stringify(g)).join(",\n");
 
+  const focus = (focusIds || []).filter((id) => players.has(id));
+  const question = (focusQuestion || "").trim();
   const parts = [`BADMINTON SCHEDULE ANALYSIS: ${date}`, "", INSTRUCTIONS];
+  if (focus.length > 0 || question) {
+    parts.push("", focusInstructions(focus, question, nameOf));
+  }
   if (extraRules && extraRules.trim()) {
     parts.push(
       "",
@@ -265,5 +448,20 @@ export function buildDayAnalysisText({
     "Opponent pairs (times against each other):",
     ...oppLines,
   );
+  if (focus.length > 0) {
+    const lastRoundNo = entries.length
+      ? Number(entries[entries.length - 1][0])
+      : 0;
+    const bl = baselines(overallData, recentData);
+    focus.forEach((id) => {
+      parts.push(
+        "",
+        focusDataText(id, recs, lastRoundNo, nameOf, players.get(id), bl),
+      );
+    });
+    if (focus.length > 1) {
+      parts.push("", betweenText(focus, recs, nameOf));
+    }
+  }
   return parts.join("\n");
 }
