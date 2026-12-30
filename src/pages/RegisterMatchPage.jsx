@@ -116,40 +116,52 @@ export default function RegisterMatchPage() {
     const cur = slots[pickSlot];
     const elsewhere = SLOTS.filter((s) => s.key !== pickSlot && slots[s.key]);
     const used = new Set(elsewhere.map((s) => slots[s.key]));
-    const avail = players
-      .filter((p) => !used.has(p.id))
+    const toRow = (p) => {
+      const isCur = p.id === cur;
+      const playing = inRound.has(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        current: isCur,
+        tag: isCur
+          ? "Selected"
+          : playing
+            ? `In round ${option.round} · ${gamesTag(p.id)}`
+            : gamesTag(p.id),
+        tone: isCur ? "cur" : playing ? "play" : "in",
+      };
+    };
+    const free = players.filter((p) => !used.has(p.id));
+    // On a game day extra games are mostly for people already there: those with
+    // games first (fewest first), players with none yet below, A-Z.
+    const played = free
+      .filter((p) => (gamesToday[p.id] || 0) > 0)
       .sort(
         (a, b) =>
-          (gamesToday[a.id] || 0) - (gamesToday[b.id] || 0) ||
-          a.name.localeCompare(b.name),
+          gamesToday[a.id] - gamesToday[b.id] || a.name.localeCompare(b.name),
       )
-      .map((p) => {
-        const isCur = p.id === cur;
-        const playing = inRound.has(p.id);
-        return {
-          id: p.id,
-          name: p.name,
-          current: isCur,
-          tag: isCur
-            ? "Selected"
-            : playing
-              ? `In round ${option.round} · ${gamesTag(p.id)}`
-              : gamesTag(p.id),
-          tone: isCur ? "cur" : playing ? "play" : "in",
-        };
-      });
-    return [
-      { title: "Fewest games today first", rows: avail },
-      {
-        title: "Already chosen for this game",
-        rows: elsewhere.map((s) => ({
-          id: slots[s.key],
-          name: nameOf(slots[s.key]),
-          tag: s.label,
-          tone: "in",
-        })),
-      },
-    ];
+      .map(toRow);
+    const none = free
+      .filter((p) => !(gamesToday[p.id] || 0))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(toRow);
+    const groups = [];
+    if (played.length > 0)
+      groups.push({ title: "Fewest games today first", rows: played });
+    groups.push({
+      title: played.length > 0 ? "No games today yet" : "Players",
+      rows: none,
+    });
+    groups.push({
+      title: "Already chosen for this game",
+      rows: elsewhere.map((s) => ({
+        id: slots[s.key],
+        name: nameOf(slots[s.key]),
+        tag: s.label,
+        tone: "in",
+      })),
+    });
+    return groups;
   })();
 
   function onPick(id) {
