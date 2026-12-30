@@ -722,6 +722,28 @@ textarea:focus {
   font-size: 14px;
   flex-shrink: 0;
 }
+/* Schedule: even match (flame) and upset (bolt) markers */
+.even-flame,
+.upset-bolt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  border: 1px solid;
+}
+.even-flame {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+.upset-bolt {
+  background: var(--primary-dim);
+  border-color: var(--primary-border);
+}
 .match-rating-row {
   display: flex;
   align-items: center;

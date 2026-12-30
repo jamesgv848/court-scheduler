@@ -20,6 +20,7 @@ import {
   deleteScheduleForDate,
   fetchPairingStatsRecorded,
   fetchPlayerTotalsForRange,
+  fetchSessionDates,
 } from "../api/supabase-actions";
 import {
   SkipEndIcon,
@@ -28,6 +29,11 @@ import {
 } from "../components/ButtonIcons";
 import { buildDayAnalysisText } from "../utils/dayAnalysis";
 import { buildStrengthText, buildPairingStatsText } from "../utils/promptStats";
+import {
+  ODDS_SESSIONS,
+  buildOddsModel,
+  matchupsForDay,
+} from "../utils/matchupOdds";
 import MatchCard from "../components/MatchCard";
 import DateField from "../components/DateField";
 import { parseScore } from "../utils/pairGames";
@@ -125,6 +131,8 @@ export default function SchedulePage() {
   // so the prompt length can be shown live as the options change
   const [analysisData, setAnalysisData] = useState(null);
   const [analysisDataError, setAnalysisDataError] = useState("");
+  // Stats before the date, used for the flame (even match) and bolt (upset)
+  const [oddsModel, setOddsModel] = useState(null);
   const [loadingSave, setLoadingSave] = useState(false);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -537,6 +545,65 @@ export default function SchedulePage() {
       cancelled = true;
     };
   }, [analysisOpen, hasGames, date]);
+
+  // Win% before the date (all-time and the last ODDS_SESSIONS sessions), loaded
+  // once per date for the flame and bolt on the game cards. A failure only
+  // means no symbols; it never blocks the page.
+  useEffect(() => {
+    setOddsModel(null);
+    if (!hasGames || !date) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const before = shiftIso(date, { days: -1 });
+        const sessions = await fetchSessionDates(400);
+        if (sessions.error) throw sessions.error;
+        const recent = (sessions.data || [])
+          .map((r) => r.match_date)
+          .filter((d) => d && d < date)
+          .slice(0, ODDS_SESSIONS);
+        const start = recent.length ? recent[recent.length - 1] : null;
+        const none = Promise.resolve({ data: [], error: null });
+        const [playersAll, pairsAll, playersRecent, pairsRecent] =
+          await Promise.all([
+            fetchPlayerTotalsForRange(null, before),
+            fetchPairingStatsRecorded(null, before),
+            start ? fetchPlayerTotalsForRange(start, before) : none,
+            start ? fetchPairingStatsRecorded(start, before) : none,
+          ]);
+        const err =
+          playersAll.error ||
+          pairsAll.error ||
+          playersRecent.error ||
+          pairsRecent.error;
+        if (err) throw err;
+        if (!cancelled)
+          setOddsModel(
+            buildOddsModel({
+              playersAll: playersAll.data,
+              playersRecent: playersRecent.data,
+              pairsAll: pairsAll.data,
+              pairsRecent: pairsRecent.data,
+            }),
+          );
+      } catch (err) {
+        console.error("matchup odds", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasGames, date]);
+
+  const matchups = useMemo(
+    () =>
+      oddsModel
+        ? matchupsForDay(savedMatches, oddsModel, (id) => playersMap[id])
+        : new Map(),
+    // playersMap is rebuilt each render from `players`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [oddsModel, savedMatches, players],
+  );
 
   const analysisText = useMemo(() => {
     if (!analysisOpen || !hasGames || analysisData?.date !== date) return "";
@@ -1121,6 +1188,7 @@ export default function SchedulePage() {
                 roundMatches={roundMatches}
                 currentRound={currentRound}
                 playersMap={playersMap}
+                matchups={matchups}
                 onChange={loadSavedMatches}
               />
             ))}
@@ -1209,6 +1277,7 @@ function RoundBlock({
   roundMatches,
   currentRound,
   playersMap,
+  matchups,
   onChange,
 }) {
   const [open, setOpen] = useState(false);
@@ -1298,6 +1367,7 @@ function RoundBlock({
             <MatchCard
               match={m}
               playersMap={playersMap}
+              matchup={matchups?.get(m.id)}
               onChange={onChange}
               roundInfo={{
                 games: games
