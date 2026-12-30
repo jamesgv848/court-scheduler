@@ -18,6 +18,7 @@ import PairingStats from "./pages/PairingStats";
 import FixedPairsSchedulePage from "./pages/FixedPairsSchedulePage";
 import RegisterMatchPage from "./pages/RegisterMatchPage";
 import ImportSchedulePage from "./pages/ImportSchedulePage";
+import ShuttleSplitPage from "./pages/ShuttleSplitPage";
 import PlayerProfilePage from "./pages/PlayerProfilePage";
 import { supabase } from "./supabaseClient";
 
@@ -32,6 +33,7 @@ const MORE_TABS = [
   { path: "/players", label: "Players", icon: "👥" },
   { path: "/fixed-pairs", label: "Fixed Pairs", icon: "🔗" },
   { path: "/register-game", label: "Register", icon: "➕" },
+  { path: "/shuttle-split", label: "Shuttle split", icon: "🏸" },
 ];
 
 export default function App() {
@@ -195,6 +197,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <ImportSchedulePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/shuttle-split"
+            element={
+              <ProtectedRoute>
+                <ShuttleSplitPage />
               </ProtectedRoute>
             }
           />

@@ -1,6 +1,7 @@
 // src/components/PlayerPicker.jsx
 // App-styled bottom sheet for choosing a player, used by the Edit players dialog.
-// groups: [{ title, rows: [{ id, name, tag, tone, current }] }]
+// groups: [{ title, rows: [{ id, name, tag, tone, current, extra }] }]
+// extra: optional node rendered under the row (e.g. a text field)
 // tone: "in" | "play" | "rest" | "cur"
 import React, { useEffect, useRef } from "react";
 import PropTypes from "prop-types";
@@ -57,21 +58,23 @@ export default function PlayerPicker({
               <div key={g.title}>
                 <div className="pk-grp">{g.title}</div>
                 {g.rows.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    ref={r.current ? curRef : undefined}
-                    className={`pk-row${r.current ? " cur" : ""}`}
-                    aria-current={r.current ? "true" : undefined}
-                    onClick={() => onPick(r.id)}
-                  >
-                    <span className="pk-name">{r.name}</span>
-                    {r.tag && (
-                      <span className={`pk-tag ${r.tone || "in"}`}>
-                        {r.tag}
-                      </span>
-                    )}
-                  </button>
+                  <React.Fragment key={r.id}>
+                    <button
+                      type="button"
+                      ref={r.current ? curRef : undefined}
+                      className={`pk-row${r.current ? " cur" : ""}`}
+                      aria-current={r.current ? "true" : undefined}
+                      onClick={() => onPick(r.id)}
+                    >
+                      <span className="pk-name">{r.name}</span>
+                      {r.tag && (
+                        <span className={`pk-tag ${r.tone || "in"}`}>
+                          {r.tag}
+                        </span>
+                      )}
+                    </button>
+                    {r.extra}
+                  </React.Fragment>
                 ))}
               </div>
             ))}
@@ -95,6 +98,7 @@ PlayerPicker.propTypes = {
           tag: PropTypes.string,
           tone: PropTypes.string,
           current: PropTypes.bool,
+          extra: PropTypes.node,
         }),
       ).isRequired,
     }),
