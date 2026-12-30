@@ -26,7 +26,9 @@ import {
   SkipEndIcon,
   SpinnerIcon,
   ExportSparkleIcon,
+  ScheduleCopyIcon,
 } from "../components/ButtonIcons";
+import { buildScheduleJson } from "../utils/scheduleExport";
 import { buildDayAnalysisText } from "../utils/dayAnalysis";
 import { buildStrengthText, buildPairingStatsText } from "../utils/promptStats";
 import {
@@ -666,6 +668,25 @@ export default function SchedulePage() {
     }
   }
 
+  // Copies just the schedule, in the same JSON the Import screen reads
+  async function copyScheduleJson() {
+    try {
+      const { text, games } = buildScheduleJson(
+        savedMatches,
+        (id) => playersMap[id],
+      );
+      await copyTextLater(Promise.resolve(text));
+      notify(
+        "success",
+        "Schedule copied",
+        `${games} games for ${date} copied to the clipboard, in the same format as the Import screen.`,
+      );
+    } catch (err) {
+      console.error("copyScheduleJson", err);
+      notify("error", "Could not copy", err?.message || String(err));
+    }
+  }
+
   function downloadForAnalysis() {
     if (!analysisText) return;
     downloadTextFile(`badminton-analysis-${date}.txt`, analysisText);
@@ -789,6 +810,17 @@ export default function SchedulePage() {
                 title="Copy for GPT analysis"
               >
                 <ExportSparkleIcon />
+              </button>
+            )}
+            {hasGames && (
+              <button
+                type="button"
+                className="btn small schedule-latest-btn"
+                onClick={copyScheduleJson}
+                aria-label="Copy schedule"
+                title="Copy schedule"
+              >
+                <ScheduleCopyIcon />
               </button>
             )}
           </div>

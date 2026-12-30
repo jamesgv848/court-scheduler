@@ -71,6 +71,15 @@ export const ExportSparkleIcon = () => (
   </ButtonIcon>
 );
 
+// Clipboard with a list: copy the schedule
+export const ScheduleCopyIcon = () => (
+  <ButtonIcon size={22}>
+    <rect x="8" y="2" width="8" height="4" rx="1" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+    <path d="M8 11h.01M8 15h.01M12 11h4M12 15h4" />
+  </ButtonIcon>
+);
+
 export const CopyIcon = () => (
   <ButtonIcon size={22}>
     <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
