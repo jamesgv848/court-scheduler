@@ -1288,6 +1288,26 @@ textarea:focus {
   color: var(--success);
   font-weight: 700;
 }
+/* Score chip with a reserved slot each side for the flame / bolt markers */
+.rf-mid {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.rf-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.rf-slot .even-flame,
+.rf-slot .upset-bolt {
+  width: 18px;
+  height: 18px;
+  font-size: 11px;
+}
 /* Scoreboard chip: left number = left team, winning half tinted */
 .score-chip {
   display: inline-flex;

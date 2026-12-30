@@ -1306,7 +1306,12 @@ function RoundBlock({
         <span className="rb-num done">{roundNum}</span>
         <span className="rf-rows">
           {games.map((m) => (
-            <FoldedGame key={m.id} match={m} playersMap={playersMap} />
+            <FoldedGame
+              key={m.id}
+              match={m}
+              playersMap={playersMap}
+              matchup={matchups?.get(m.id)}
+            />
           ))}
         </span>
         <span className="rf-chev" aria-hidden="true">
@@ -1406,7 +1411,7 @@ function ChevronIcon() {
 // One finished game inside a folded round: team A | score | team B.
 // The score chip is positional (left number = left team) so it never has to
 // be read as "winner first".
-function FoldedGame({ match, playersMap }) {
+function FoldedGame({ match, playersMap, matchup }) {
   const pids = match.player_ids || match.players || [];
   const a = pids.slice(0, 2);
   const b = pids.slice(2, 4);
@@ -1421,22 +1426,47 @@ function FoldedGame({ match, playersMap }) {
   const ptsA = sc ? (aWins ? sc.w : sc.l) : null;
   const ptsB = sc ? (bWins ? sc.w : sc.l) : null;
   const nm = (id) => playersMap[id] || "";
+  // Same markers as the open card: the bolt sits on the winner's side, the
+  // flame on the right. Both slots are always reserved so the score chips of
+  // the games in a round line up.
+  const upsetA = aWins && matchup?.favourite === "B";
+  const upsetB = bWins && matchup?.favourite === "A";
+  const bolt = (
+    <span className="upset-bolt" role="img" aria-label="Upset">
+      ⚡
+    </span>
+  );
+  const flame = (
+    <span className="even-flame" role="img" aria-label="Even match">
+      🔥
+    </span>
+  );
   return (
     <span className="rf-game">
       <span className={`rf-team${aWins ? " win" : ""}`}>
         <span>{nm(a[0])}</span>
         <span>{nm(a[1])}</span>
       </span>
-      {sc ? (
-        <span className="score-chip" aria-label={`${ptsA} to ${ptsB}`}>
-          <b className={aWins ? "w" : ""}>{ptsA}</b>
-          <b className={bWins ? "w" : ""}>{ptsB}</b>
+      <span className="rf-mid">
+        <span className="rf-slot">{upsetA && bolt}</span>
+        {sc ? (
+          <span className="score-chip" aria-label={`${ptsA} to ${ptsB}`}>
+            <b className={aWins ? "w" : ""}>{ptsA}</b>
+            <b className={bWins ? "w" : ""}>{ptsB}</b>
+          </span>
+        ) : (
+          <span
+            className="score-chip none"
+            title={match.score_text || undefined}
+          >
+            {match.score_text || "–"}
+          </span>
+        )}
+        <span className="rf-slot">
+          {upsetB && bolt}
+          {matchup?.even && flame}
         </span>
-      ) : (
-        <span className="score-chip none" title={match.score_text || undefined}>
-          {match.score_text || "–"}
-        </span>
-      )}
+      </span>
       <span className={`rf-team right${bWins ? " win" : ""}`}>
         <span>{nm(b[0])}</span>
         <span>{nm(b[1])}</span>
