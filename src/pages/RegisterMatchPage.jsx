@@ -1,329 +1,375 @@
 // src/pages/RegisterMatchPage.jsx
-import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { fetchPlayers, createManualMatch } from "../api/supabase-actions";
-import ConfirmModal from "../components/ConfirmModal";
+// Add a game by hand to a date. It shows up in the Schedule, where the score is
+// recorded. The form keeps date and court after each add so several games can be
+// added in a row; the games added in this visit are listed below the buttons.
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  fetchPlayers,
+  fetchMatchesForDate,
+  createManualMatch,
+} from "../api/supabase-actions";
+import DateField from "../components/DateField";
+import PlayerPicker from "../components/PlayerPicker";
+import {
+  planCourts,
+  gamesByPlayer,
+  playersInRound,
+} from "../utils/registerPlan";
+
+const SLOTS = [
+  { key: "a1", team: "A", label: "Team A, player 1" },
+  { key: "a2", team: "A", label: "Team A, player 2" },
+  { key: "b1", team: "B", label: "Team B, player 1" },
+  { key: "b2", team: "B", label: "Team B, player 2" },
+];
+const EMPTY = { a1: "", a2: "", b1: "", b2: "" };
+const SCHEDULE_DATE_KEY = "cs_selected_date"; // same key the Schedule page reads
+const SHOW_ADDED = 5;
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const fmtDay = (iso) =>
+  new Date(iso + "T00:00:00").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
 
 export default function RegisterMatchPage() {
-  const today = new Date().toISOString().slice(0, 10);
-  const [date, setDate] = useState(today);
-  const [court, setCourt] = useState("1");
+  const navigate = useNavigate();
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [court, setCourt] = useState(null);
+  const [slots, setSlots] = useState(EMPTY);
   const [players, setPlayers] = useState([]);
-  const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [dayMatches, setDayMatches] = useState([]);
+  const [dayLoading, setDayLoading] = useState(true);
+  const [dayError, setDayError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [errMsg, setErrMsg] = useState(null);
-  const [okMsg, setOkMsg] = useState(null);
-  const [teamA1, setTeamA1] = useState("");
-  const [teamA2, setTeamA2] = useState("");
-  const [teamB1, setTeamB1] = useState("");
-  const [teamB2, setTeamB2] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [err, setErr] = useState("");
+  const [pickSlot, setPickSlot] = useState(null);
+  const [added, setAdded] = useState([]); // games added in this visit, newest first
+  const seq = useRef(0);
 
-  const loadPlayers = useCallback(async () => {
-    setLoadingPlayers(true);
-    try {
-      const { data, error } = await fetchPlayers();
-      if (error) throw error;
-      setPlayers(data || []);
-    } catch (err) {
-      setErrMsg(err.message || "Failed to load players");
-    } finally {
-      setLoadingPlayers(false);
+  useEffect(() => {
+    fetchPlayers().then(({ data, error }) => {
+      if (error) setErr(error.message || "Failed to load players");
+      else
+        setPlayers(
+          (data || [])
+            .map((p) => ({ id: p.id, name: p.name }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        );
+    });
+  }, []);
+
+  const loadDay = useCallback(async (d) => {
+    const my = ++seq.current;
+    setDayLoading(true);
+    setDayError("");
+    const { data, error } = await fetchMatchesForDate(d);
+    if (my !== seq.current) return;
+    if (error) {
+      setDayError("Could not load this date's games.");
+      setDayMatches([]);
+    } else {
+      setDayMatches(data || []);
     }
+    setDayLoading(false);
   }, []);
 
   useEffect(() => {
-    loadPlayers();
-  }, [loadPlayers]);
+    if (date) loadDay(date);
+  }, [date, loadDay]);
 
-  function resetForm() {
-    setDate(today);
-    setCourt("1");
-    setTeamA1("");
-    setTeamA2("");
-    setTeamB1("");
-    setTeamB2("");
-    setErrMsg(null);
-    setOkMsg(null);
+  const plan = useMemo(() => planCourts(dayMatches), [dayMatches]);
+  // keep the chosen court if it is still offered and free, else the first free one
+  const option =
+    plan.options.find((o) => o.court === court && !o.taken) ||
+    plan.options.find((o) => !o.taken) ||
+    null;
+  const courtCountAfter = option
+    ? new Set([...plan.used, option.court]).size
+    : plan.used.length || 1;
+  const gamesToday = useMemo(() => gamesByPlayer(dayMatches), [dayMatches]);
+  const inRound = useMemo(
+    () =>
+      option
+        ? playersInRound(dayMatches, option.round, courtCountAfter)
+        : new Set(),
+    [dayMatches, option, courtCountAfter],
+  );
+
+  const nameOf = (id) => players.find((p) => p.id === id)?.name || "?";
+  const chosen = SLOTS.filter((s) => slots[s.key]);
+  const missing = 4 - chosen.length;
+  const canAdd = missing === 0 && !!option && !busy && !dayLoading && !dayError;
+
+  // ── Picker ────────────────────────────────────────────────────────────────
+  const gamesTag = (id) => `${plural(gamesToday[id] || 0, "game")} today`;
+  const pickerGroups = (() => {
+    if (!pickSlot) return [];
+    const cur = slots[pickSlot];
+    const elsewhere = SLOTS.filter((s) => s.key !== pickSlot && slots[s.key]);
+    const used = new Set(elsewhere.map((s) => slots[s.key]));
+    const toRow = (p) => {
+      const isCur = p.id === cur;
+      const playing = inRound.has(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        current: isCur,
+        tag: isCur
+          ? "Selected"
+          : playing
+            ? `In round ${option.round} · ${gamesTag(p.id)}`
+            : gamesTag(p.id),
+        tone: isCur ? "cur" : playing ? "play" : "in",
+      };
+    };
+    const free = players.filter((p) => !used.has(p.id));
+    // On a game day extra games are mostly for people already there: those with
+    // games first (fewest first), players with none yet below, A-Z.
+    const played = free
+      .filter((p) => (gamesToday[p.id] || 0) > 0)
+      .sort(
+        (a, b) =>
+          gamesToday[a.id] - gamesToday[b.id] || a.name.localeCompare(b.name),
+      )
+      .map(toRow);
+    const none = free
+      .filter((p) => !(gamesToday[p.id] || 0))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(toRow);
+    const groups = [];
+    if (played.length > 0)
+      groups.push({ title: "Fewest games today first", rows: played });
+    groups.push({
+      title: played.length > 0 ? "No games today yet" : "Players",
+      rows: none,
+    });
+    groups.push({
+      title: "Already chosen for this game",
+      rows: elsewhere.map((s) => ({
+        id: slots[s.key],
+        name: nameOf(slots[s.key]),
+        tag: s.label,
+        tone: "in",
+      })),
+    });
+    return groups;
+  })();
+
+  function onPick(id) {
+    setSlots((prev) => {
+      const next = { ...prev };
+      const from = SLOTS.find((s) => s.key !== pickSlot && prev[s.key] === id);
+      if (from) next[from.key] = prev[pickSlot]; // swap with the other slot
+      next[pickSlot] = id;
+      return next;
+    });
+    setPickSlot(null);
   }
 
-  function validate() {
-    setErrMsg(null);
-    const sel = [teamA1, teamA2, teamB1, teamB2].filter(Boolean);
-    if (sel.length < 4) {
-      setErrMsg("Please select 4 players (two per team).");
-      return false;
-    }
-    if (new Set(sel).size < 4) {
-      setErrMsg("Players must be unique across both teams.");
-      return false;
-    }
-    return true;
-  }
-
-  function onCreateClicked() {
-    if (validate()) setConfirmOpen(true);
-  }
-
-  async function doCreate() {
-    setConfirmOpen(false);
-    setErrMsg(null);
-    setOkMsg(null);
-    if (!validate()) return;
+  // ── Actions ───────────────────────────────────────────────────────────────
+  async function addGame() {
+    if (!canAdd) return;
+    setErr("");
     setBusy(true);
+    const ids = [slots.a1, slots.a2, slots.b1, slots.b2];
+    const entry = {
+      key: `${Date.now()}`,
+      date,
+      round: option.round,
+      court: option.court,
+      a: `${nameOf(slots.a1)} & ${nameOf(slots.a2)}`,
+      b: `${nameOf(slots.b1)} & ${nameOf(slots.b2)}`,
+    };
     try {
       const { error } = await createManualMatch({
         matchDate: date,
-        court: court === "" ? 1 : Number(court || 1),
-        playerIds: [teamA1, teamA2, teamB1, teamB2],
+        court: option.court,
+        playerIds: ids,
       });
       if (error) throw error;
-      setOkMsg("Match created successfully.");
+      setAdded((a) => [entry, ...a]);
+      setSlots(EMPTY); // date and court stay for the next game
       window.dispatchEvent(new Event("matches-changed"));
       window.dispatchEvent(new Event("scores-changed"));
-      resetForm();
-    } catch (err) {
-      setErrMsg("Failed: " + (err.message || JSON.stringify(err)));
+      await loadDay(date);
+    } catch (e) {
+      setErr("Failed: " + (e.message || JSON.stringify(e)));
     } finally {
       setBusy(false);
     }
   }
 
-  const selectedIds = useMemo(
-    () => [teamA1, teamA2, teamB1, teamB2].filter(Boolean),
-    [teamA1, teamA2, teamB1, teamB2],
-  );
-
-  function optionsFor(currentValue) {
-    const others = selectedIds.filter((id) => id && id !== currentValue);
-    return players.filter((p) => !others.includes(p.id));
+  function reset() {
+    setSlots(EMPTY);
+    setErr("");
   }
 
-  const nameOf = (id) => players.find((p) => p.id === id)?.name || "?";
-
-  function PlayerSelect({ value, setValue, placeholder }) {
-    return (
-      <select
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        disabled={loadingPlayers}
-        style={{
-          flex: 1,
-          padding: "9px 10px",
-          borderRadius: 9,
-          border: "1px solid var(--border)",
-          fontSize: 13,
-          background: value ? "var(--surface)" : "var(--surface2)",
-          fontWeight: value ? 700 : 400,
-          color: value ? "var(--text)" : "var(--muted)",
-          outline: "none",
-          fontFamily: "inherit",
-        }}
-      >
-        <option value="">{placeholder}</option>
-        {optionsFor(value).map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-    );
+  function openSchedule() {
+    try {
+      window.localStorage.setItem(SCHEDULE_DATE_KEY, date);
+    } catch {
+      /* private mode: the Schedule just opens on its own date */
+    }
+    navigate("/");
   }
 
-  function TeamCard({ label, color, bgColor, p1, setP1, p2, setP2 }) {
-    return (
-      <div
-        style={{
-          flex: 1,
-          borderRadius: 10,
-          border: `1px solid ${bgColor}`,
-          background: `color-mix(in srgb, ${bgColor} 30%, white)`,
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            padding: "7px 11px",
-            background: bgColor,
-            borderBottom: `1px solid ${bgColor}`,
-          }}
-        >
-          <span style={{ fontWeight: 800, fontSize: 12, color }}>{label}</span>
-        </div>
-        <div
-          style={{
-            padding: "10px 11px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
-        >
-          <PlayerSelect value={p1} setValue={setP1} placeholder="Player 1" />
-          <PlayerSelect value={p2} setValue={setP2} placeholder="Player 2" />
-        </div>
-      </div>
-    );
-  }
+  const ctx = dayLoading
+    ? "Loading this date…"
+    : dayError
+      ? dayError
+      : dayMatches.length === 0
+        ? "No games on this date yet."
+        : `${plural(dayMatches.length, "game")} · ${plural(plan.used.length, "court")} · ${plural(plan.rounds, "round")}`;
 
   return (
     <div className="container" style={{ paddingTop: 12 }}>
       <div className="card">
         <div className="card-header">
           <span className="card-title">➕ Register Game</span>
-          <span style={{ fontSize: 11, color: "var(--muted)" }}>
-            {players.length} players loaded
-          </span>
         </div>
-        <div className="card-body">
-          {/* Date + Court */}
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              marginBottom: 16,
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 140 }}>
-              <label className="form-label">Date</label>
-              <div className="date-input-wrap">
-                <span className="date-input-icon">📅</span>
-                <input
-                  className="date-input"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
+        <div className="card-body ss-body">
+          <div>
+            <DateField value={date} onChange={setDate} showScheduled />
+            <div className={dayError ? "ss-err" : "ss-mut"}>{ctx}</div>
+          </div>
+
+          <div>
+            <div className="form-label">Court</div>
+            <div className="ss-chips" style={{ marginTop: 6 }}>
+              {plan.options.map((o) => (
+                <button
+                  key={o.court}
+                  type="button"
+                  className={`ss-chip${option?.court === o.court ? " on" : ""}`}
+                  aria-pressed={option?.court === o.court}
+                  disabled={o.taken || dayLoading}
+                  onClick={() => setCourt(o.court)}
+                >
+                  {o.isNew ? `+ Court ${o.court}` : `Court ${o.court}`}
+                  {o.taken && <small> in round {o.round}</small>}
+                </button>
+              ))}
+            </div>
+            <div className="ss-mut">
+              {option
+                ? `Goes into round ${option.round}${
+                    plan.rounds && option.round > plan.rounds
+                      ? " (a new round)"
+                      : ""
+                  }.`
+                : dayLoading
+                  ? ""
+                  : "No free court to add to."}
+            </div>
+          </div>
+
+          <div className="rg-teams">
+            {["A", "B"].map((team) => (
+              <div key={team} className={`rg-team ${team === "A" ? "a" : "b"}`}>
+                <div className="rg-team-h">TEAM {team}</div>
+                <div className="rg-team-b">
+                  {SLOTS.filter((s) => s.team === team).map((s) => {
+                    const id = slots[s.key];
+                    return (
+                      <button
+                        key={s.key}
+                        type="button"
+                        className={`rg-slot${id ? " filled" : ""}`}
+                        onClick={() => setPickSlot(s.key)}
+                        aria-label={`${s.label}: ${id ? nameOf(id) : "choose"}`}
+                      >
+                        {id ? (
+                          <span>
+                            <b>{nameOf(id)}</b>
+                            <small>{gamesTag(id)}</small>
+                          </span>
+                        ) : (
+                          <span className="rg-empty">Choose player</span>
+                        )}
+                        <span aria-hidden="true">▾</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="form-label">Court</label>
-              <input
-                className="number-input"
-                type="number"
-                min="1"
-                value={court}
-                onChange={(e) => setCourt(e.target.value)}
-                placeholder="1"
-                style={{ width: 70 }}
-              />
-            </div>
+            ))}
           </div>
 
-          {/* Teams side by side */}
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              marginBottom: 14,
-              flexWrap: "wrap",
-            }}
-          >
-            <TeamCard
-              label="TEAM A"
-              color="var(--primary)"
-              bgColor="var(--primary-dim)"
-              p1={teamA1}
-              setP1={setTeamA1}
-              p2={teamA2}
-              setP2={setTeamA2}
-            />
-            <TeamCard
-              label="TEAM B"
-              color="var(--success)"
-              bgColor="var(--success-dim)"
-              p1={teamB1}
-              setP1={setTeamB1}
-              p2={teamB2}
-              setP2={setTeamB2}
-            />
+          {err && <div className="ss-err">{err}</div>}
+
+          <div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn generate"
+                onClick={addGame}
+                disabled={!canAdd}
+              >
+                {busy ? "Adding…" : "🏸 Add game"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={reset}
+                disabled={busy}
+              >
+                Reset
+              </button>
+              <button type="button" className="btn" onClick={openSchedule}>
+                Open Schedule
+              </button>
+            </div>
+            {missing > 0 && (
+              <div className="ss-mut">
+                Choose {missing} more {missing === 1 ? "player" : "players"} to
+                add the game.
+              </div>
+            )}
           </div>
 
-          {/* Match preview */}
-          {teamA1 && teamA2 && teamB1 && teamB2 && (
-            <div
-              style={{
-                padding: "10px 12px",
-                borderRadius: 8,
-                marginBottom: 14,
-                background: "var(--surface2)",
-                border: "1px solid var(--border)",
-                fontSize: 12,
-                color: "var(--muted)",
-              }}
-            >
-              <strong style={{ color: "var(--text)" }}>
-                {nameOf(teamA1)} & {nameOf(teamA2)}
-              </strong>{" "}
-              <span>vs</span>{" "}
-              <strong style={{ color: "var(--text)" }}>
-                {nameOf(teamB1)} & {nameOf(teamB2)}
-              </strong>{" "}
-              — Court {court} · {date}
+          {added.length > 0 && (
+            <div className="rg-added">
+              <div className="rg-added-h">
+                <span>ADDED NOW ({added.length})</span>
+                <span>ROUND · COURT</span>
+              </div>
+              {added.slice(0, SHOW_ADDED).map((g) => (
+                <div key={g.key} className="rg-added-r">
+                  <span>
+                    {g.a} vs {g.b}
+                  </span>
+                  <span className="rg-added-c">
+                    {g.date !== date ? `${fmtDay(g.date)} · ` : ""}R{g.round} ·
+                    C{g.court}
+                  </span>
+                </div>
+              ))}
+              {added.length > SHOW_ADDED && (
+                <div className="rg-added-more">
+                  +{added.length - SHOW_ADDED} earlier
+                </div>
+              )}
             </div>
           )}
-
-          {/* Error / success */}
-          {errMsg && (
-            <div
-              style={{
-                marginBottom: 12,
-                padding: "9px 12px",
-                borderRadius: 8,
-                background: "var(--danger-dim)",
-                border: "1px solid var(--danger-border)",
-                color: "var(--danger)",
-                fontSize: 13,
-                fontWeight: 600,
-              }}
-            >
-              {errMsg}
-            </div>
-          )}
-          {okMsg && (
-            <div
-              style={{
-                marginBottom: 12,
-                padding: "9px 12px",
-                borderRadius: 8,
-                background: "var(--success-dim)",
-                border: "1px solid var(--success-border)",
-                color: "var(--success)",
-                fontSize: 13,
-                fontWeight: 700,
-              }}
-            >
-              {okMsg}
-            </div>
-          )}
-
-          {/* Buttons */}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className="btn generate"
-              onClick={onCreateClicked}
-              disabled={busy || loadingPlayers}
-              style={{ minWidth: 130 }}
-            >
-              {busy ? "Creating…" : "🏸 Create Match"}
-            </button>
-            <button className="btn" onClick={resetForm} disabled={busy}>
-              Reset
-            </button>
-          </div>
         </div>
       </div>
 
-      <ConfirmModal
-        open={confirmOpen}
-        title="Create match?"
-        message={`Team A: ${nameOf(teamA1)} & ${nameOf(teamA2)} vs Team B: ${nameOf(teamB1)} & ${nameOf(teamB2)} — Court ${court} on ${date}`}
-        onCancel={() => setConfirmOpen(false)}
-        onConfirm={doCreate}
-        confirmLabel="Create"
-        cancelLabel="Cancel"
-        loading={busy}
+      <PlayerPicker
+        open={!!pickSlot}
+        title={SLOTS.find((s) => s.key === pickSlot)?.label || ""}
+        groups={pickerGroups}
+        onPick={onPick}
+        onClose={() => setPickSlot(null)}
       />
-
       <div style={{ height: 16 }} />
     </div>
   );

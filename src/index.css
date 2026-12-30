@@ -3085,3 +3085,102 @@ textarea:focus {
   font-weight: 400;
   color: var(--muted2);
 }
+
+/* ── Register game ─────────────────────────────────────────────────────── */
+.ss-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.rg-teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rg-team {
+  border: 1px solid var(--primary-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rg-team.b {
+  border-color: var(--success-border);
+}
+.rg-team-h {
+  padding: 7px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--primary-dim);
+  color: var(--primary);
+}
+.rg-team.b .rg-team-h {
+  background: var(--success-dim);
+  color: var(--success);
+}
+.rg-team-b {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rg-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px dashed var(--muted2);
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+.rg-slot.filled {
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+}
+.rg-slot b {
+  display: block;
+  font-weight: 700;
+}
+.rg-slot small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rg-added {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rg-added-h {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: var(--surface2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.rg-added-r {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--surface3);
+  font-size: 13px;
+}
+.rg-added-c {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rg-added-more {
+  padding: 7px 12px;
+  border-top: 1px solid var(--surface3);
+  font-size: 12px;
+  color: var(--muted);
+}
