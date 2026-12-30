@@ -571,23 +571,29 @@ export default function ShuttleSplitPage() {
                 )}
               </div>
               <div className="ss-rows">
-                {result.rows.map((r) => (
-                  <div key={r.id} className={`ss-r${r.isPayer ? " pay" : ""}`}>
-                    <div>
-                      {r.name}
-                      <div className="ss-sub">
+                {/* payer (gets back) first, then the others in games order */}
+                {[...result.rows]
+                  .sort((a, b) => Number(b.isPayer) - Number(a.isPayer))
+                  .map((r) => (
+                    <div
+                      key={r.id}
+                      className={`ss-r${r.isPayer ? " pay" : ""}`}
+                    >
+                      <div>
+                        {r.name}
+                        <div className="ss-sub">
+                          {r.isPayer
+                            ? `Paid ${fmtKr(total)} · own share ${fmtKr(r.share)}`
+                            : `${r.games} games · ${r.sessions} sessions`}
+                        </div>
+                      </div>
+                      <div className={`ss-amt${r.isPayer ? " back" : ""}`}>
                         {r.isPayer
-                          ? `Paid ${fmtKr(total)} · own share ${fmtKr(r.share)}`
-                          : `${r.games} games · ${r.sessions} sessions`}
+                          ? `gets back ${fmtKr(r.net)}`
+                          : `pays ${fmtKr(r.share)}`}
                       </div>
                     </div>
-                    <div className={`ss-amt${r.isPayer ? " back" : ""}`}>
-                      {r.isPayer
-                        ? `gets back ${fmtKr(r.net)}`
-                        : `pays ${fmtKr(r.share)}`}
-                    </div>
-                  </div>
-                ))}
+                  ))}
               </div>
               <div className="ss-mut">
                 Whole kronor, rounded so the shares add up to exactly{" "}
