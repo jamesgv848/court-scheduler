@@ -33,7 +33,7 @@ const MORE_TABS = [
   { path: "/players", label: "Players", icon: "👥" },
   { path: "/fixed-pairs", label: "Fixed Pairs", icon: "🔗" },
   { path: "/register-game", label: "Register", icon: "➕" },
-  { path: "/shuttle-split", label: "Shuttle split", icon: "🏸" },
+  { path: "/shuttle-split", label: "Split cost", icon: "🏸" },
 ];
 
 export default function App() {
