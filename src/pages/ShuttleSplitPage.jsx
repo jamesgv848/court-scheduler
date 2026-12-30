@@ -531,7 +531,7 @@ export default function ShuttleSplitPage() {
       {/* Result */}
       <div className="card">
         <div className="card-header">
-          <span className="card-title">Result</span>
+          <span className="card-title">Split summary</span>
         </div>
         <div className="card-body">
           {!result ? (
